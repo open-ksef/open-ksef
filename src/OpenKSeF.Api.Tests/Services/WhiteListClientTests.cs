@@ -159,6 +159,16 @@ public class WhiteListClientTests
     }
 
     [Theory]
+    [InlineData("""{"message":"Trwa aktualizacja bazy danych. Spróbuj ponownie później.","code":"WL-196"}""")]
+    [InlineData("not json")]
+    public async Task Lookup_Mf400NotAboutNip_ThrowsUnavailable(string body)
+    {
+        var (client, _, _) = Create(_ => Json(HttpStatusCode.BadRequest, body));
+
+        await Assert.ThrowsAsync<WhiteListUnavailableException>(() => client.LookupAsync(Nip, CancellationToken.None));
+    }
+
+    [Theory]
     [InlineData("1234567890")]
     [InlineData("12345")]
     [InlineData("abcdefghij")]
