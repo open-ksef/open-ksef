@@ -398,6 +398,20 @@ public sealed class StockCountsApiTests : IAsyncLifetime
         Assert.Equal(2, rows.Count);
     }
 
+    [Fact]
+    public async Task Reload_MarkedPriceBetweenTwoOthers_StillBridgesThem()
+    {
+        await SeedAsync(Invoice("2026-06-10", Line("Kawa", 1, 107)));
+        var count = await CreateAsync();
+        await PatchRowAsync(count, count.Rows[0], new { quantity = 1 });
+        await SeedAsync(Invoice("2026-06-20", Line("Kawa", 1, 130)), Invoice("2026-06-01", Line("Kawa", 1, 88)));
+
+        var rows = (await LoadAsync(count.Id, 90)).Rows;
+
+        Assert.Equal([(130.00m, 2m, null, false), (107.00m, 1m, 1m, false)],
+            rows.Select(r => (r.Price!.Value, r.BoughtQuantity!.Value, r.Quantity, r.PriceJump)));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
