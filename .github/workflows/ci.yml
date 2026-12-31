@@ -117,6 +117,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Pull Keycloak base image (quay.io drops downloads)
+        run: |
+          image=$(awk '$1 == "FROM" { print $2; exit }' infra/keycloak/Dockerfile)
+          for i in 1 2 3; do
+            docker pull -q "$image" && exit 0
+            sleep 10
+          done
+          exit 1
+
       - name: Build Keycloak image
         run: docker build -q --build-context portal=src/OpenKSeF.Portal.Web -t openksef-keycloak:ci infra/keycloak
 
@@ -235,6 +244,16 @@ jobs:
           tags: ghcr.io/${{ github.repository_owner }}/openksef-gateway:dev
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Fills the builder cache; docker pull does not reach the buildx container builder.
+      - name: Build Keycloak with retries (quay.io drops downloads)
+        if: steps.changes.outputs.keycloak == 'true'
+        run: |
+          for i in 1 2 3; do
+            docker buildx build --build-context portal=src/OpenKSeF.Portal.Web infra/keycloak && exit 0
+            sleep 10
+          done
+          exit 1
 
       - name: Build & push Keycloak :dev
         if: steps.changes.outputs.keycloak == 'true'

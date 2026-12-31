@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Luka bezpieczeństwa / Security vulnerability
+    url: https://github.com/open-ksef/open-ksef/blob/main/SECURITY.md
+    about: Nie zgłaszaj publicznie / Do not report it publicly

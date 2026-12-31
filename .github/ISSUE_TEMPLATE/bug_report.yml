@@ -1,0 +1,42 @@
+name: Błąd / Bug report
+description: Coś nie działa / Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Uwaga: zgłoszenia są publiczne.** Nie wklejaj faktur, numerów NIP, tokenów KSeF ani haseł. Lukę bezpieczeństwa zgłoś zgodnie z [SECURITY.md](https://github.com/open-ksef/open-ksef/blob/main/SECURITY.md).
+
+        **Warning: issues are public.** Do not paste invoices, NIP numbers, KSeF tokens or passwords. Report a security vulnerability as described in [SECURITY.md](https://github.com/open-ksef/open-ksef/blob/main/SECURITY.md).
+
+        Możesz pisać po polsku lub po angielsku. Polish and English are both fine.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Kroki / Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Oczekiwany i faktyczny wynik / Expected and actual result
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Wersja OpenKSeF / OpenKSeF version
+      placeholder: v0.0.43
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Typ instalacji / Install type
+      options:
+        - Docker Compose (release)
+        - Docker Compose (:dev)
+        - Ze źródeł / From source
+        - Inny / Other
+    validations:
+      required: true
