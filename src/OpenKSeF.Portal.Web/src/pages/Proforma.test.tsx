@@ -113,6 +113,8 @@ describe('proforma pages', () => {
 
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage())
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 24, 12, 0))
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -127,6 +129,7 @@ describe('proforma pages', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.useRealTimers()
   })
 
   async function waitFor(assertion: () => boolean): Promise<void> {
