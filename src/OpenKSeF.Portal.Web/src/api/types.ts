@@ -617,6 +617,7 @@ export interface UpdateStockCountRequest {
 }
 
 export interface CreateStockCountRowRequest {
+  id?: string
   name: string
   unit: string
   quantity: number

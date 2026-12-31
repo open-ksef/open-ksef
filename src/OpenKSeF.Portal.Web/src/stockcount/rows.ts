@@ -57,7 +57,8 @@ export function boughtQuantity(row: StockCountRowResponse): number | null {
 export function withEdits(row: StockCountRowResponse, edits: RowEdits | undefined): StockCountRowResponse {
   if (!edits || !Object.keys(edits.patch).length) return row
   const revalued = ['quantity', 'price', 'marketPrice', 'unit'].some((field) => field in edits.patch)
-  return { ...row, ...edits.patch, value: revalued ? null : row.value }
+  const newUnit = 'unit' in edits.patch && !lacksUnit(row)
+  return { ...row, ...edits.patch, value: revalued ? null : row.value, ...(newUnit ? { boughtQuantity: null, newerPrice: null } : {}) }
 }
 
 const collator = new Intl.Collator('pl')

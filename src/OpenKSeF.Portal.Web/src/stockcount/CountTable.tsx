@@ -222,7 +222,7 @@ const CountRow = memo(function CountRow(props: CountRowProps): ReactElement {
             onShortcut={onShortcut}
             inputMode="decimal"
             data-cell="quantity"
-            aria-label={`Na stanie: ${row.name}, ${row.isManual ? 'dodana ręcznie' : `kupiono ${boughtText}`}`}
+            aria-label={`Na stanie: ${row.name}, ${row.isManual ? 'dodana ręcznie' : bought === null ? 'kupiona ilość nieznana' : `kupiono ${boughtText}`}`}
           />
           {lacksUnit(row) || edits?.invalid.unit || 'unit' in (edits?.patch ?? {}) ? (
             <Field
@@ -389,6 +389,7 @@ function Details({ countId, tenantId, basis, closed, row, edits, shared, saver, 
                 </table>
               </>
             )}
+            {!row.isManual && boughtQuantity(row) === null ? <p className="inv-help">Nie znamy kupionej ilości w tej jednostce, dlatego przycisk Całość jest niedostępny.</p> : null}
             {row.priceJump ? (
               <p className="inv-help">Skok ceny: ten towar kupiono w cenach różniących się o ponad 20%, dlatego ma osobne wiersze. Podziel ilość między nie.</p>
             ) : shared ? (
@@ -403,7 +404,11 @@ function Details({ countId, tenantId, basis, closed, row, edits, shared, saver, 
                   'unit',
                   'J.m.',
                   (controlId) => <Field {...field} id={controlId} field="unit" value={row.unit} parse={row.unit ? parseUnit : parseMissingUnit} format={plainText} maxLength={256} />,
-                  row.unit && row.thirdPartyOwner === null ? 'Zmiana jednostki usuwa cenę zakupu i cenę rynkową.' : undefined,
+                  !row.unit || row.thirdPartyOwner !== null
+                    ? undefined
+                    : row.isManual
+                      ? 'Zmiana jednostki usuwa cenę zakupu i cenę rynkową.'
+                      : 'Zmiana jednostki usuwa cenę zakupu, cenę rynkową i kupioną ilość.',
                 )}
                 {row.thirdPartyOwner !== null ? (
                   <div className="ui-form-group">

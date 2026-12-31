@@ -235,8 +235,13 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
   }
 
   function onAdded(row: StockCountRowResponse): void {
-    queryClient.setQueryData<StockCountResponse>(['stock-count', tenantId, count.id], (current) => current && { ...current, rows: [...current.rows, row] })
+    queryClient.setQueryData<StockCountResponse>(['stock-count', tenantId, count.id], (current) => current && { ...current, rows: [...current.rows.filter((item) => item.id !== row.id), row] })
     setVisible((current) => current && new Set([...current, row.id]))
+  }
+
+  function closeForm(uncertain: boolean): void {
+    setAdding(false)
+    if (uncertain) void saver.hold(reload).catch(() => undefined)
   }
 
   const addButton = (
@@ -310,7 +315,7 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
       {count.rows.length === 0 ? (
         <>
           {adding ? (
-            <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={() => setAdding(false)} />
+            <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={closeForm} />
           ) : null}
           <EmptyState
             icon="inbox"
@@ -385,7 +390,7 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
             )}
           </div>
           {adding ? (
-            <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={() => setAdding(false)} />
+            <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={closeForm} />
           ) : null}
           <section ref={listRef} className="received-list rem-list" aria-label="Pozycje remanentu">
             <CountTable

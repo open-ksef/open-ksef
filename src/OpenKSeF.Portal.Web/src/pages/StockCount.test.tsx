@@ -340,7 +340,7 @@ describe('Remanent', () => {
   })
 
   it('adds a manual towar obcy row and returns to the name', async () => {
-    vi.mocked(addStockCountRow).mockImplementation(async (_, __, request) => countRow('new-1', { ...request, groupKey: null, isManual: true, price: null, boughtQuantity: null }))
+    vi.mocked(addStockCountRow).mockImplementation(async (_, __, request) => countRow('new-1', { ...request, id: 'new-1', groupKey: null, isManual: true, price: null, boughtQuantity: null }))
     await render()
     await click(button('Dodaj pozycję'))
     const field = (label: string) => [...container.querySelectorAll('label')].find((item) => item.textContent === label)!.control as HTMLInputElement
@@ -356,10 +356,81 @@ describe('Remanent', () => {
     expect(container.querySelector('.rem-add')?.textContent).toContain('Wpisz liczbę większą od 0')
     await act(async () => setText(document.querySelector('#stock-count-new-quantity')!, '1,5'))
     await click(button('Dodaj', container.querySelector('.rem-add')!))
-    expect(addStockCountRow).toHaveBeenCalledExactlyOnceWith('a', 'c-1', { name: 'Fotel', unit: 'szt.', quantity: 1.5, thirdPartyOwner: 'Dostawca C' })
+    expect(addStockCountRow).toHaveBeenCalledExactlyOnceWith('a', 'c-1', { id: expect.any(String), name: 'Fotel', unit: 'szt.', quantity: 1.5, thirdPartyOwner: 'Dostawca C' })
     expect(rowOf('new-1').textContent).toContain('Towar obcy: Dostawca C')
     expect(document.activeElement?.id).toBe('stock-count-new-name')
     expect((document.activeElement as HTMLInputElement).value).toBe('')
+  })
+
+  it('AC33 two products added one after another are two rows, a retried one is one', async () => {
+    const stored = new Map<string, ReturnType<typeof countRow>>()
+    let loseAnswer = false
+    vi.mocked(addStockCountRow).mockImplementation(async (_, __, request) => {
+      const row = stored.get(request.id!) ?? countRow(request.id!, { ...request, groupKey: null, isManual: true, boughtQuantity: null })
+      stored.set(request.id!, row)
+      if (loseAnswer) {
+        loseAnswer = false
+        throw new ApiError('down', 503)
+      }
+      return row
+    })
+    await render()
+    await click(button('Dodaj pozycję'))
+    const add = async (name: string) => {
+      await act(async () => {
+        setText(document.querySelector('#stock-count-new-name')!, name)
+        setText(document.querySelector('#stock-count-new-unit')!, 'szt.')
+        setText(document.querySelector('#stock-count-new-quantity')!, '1')
+      })
+      await click(container.querySelector<HTMLElement>('.rem-add button[type="submit"]')!)
+    }
+    await add('Nóż')
+    await add('Widelec')
+    loseAnswer = true
+    await add('Łyżka')
+    await click(button('Spróbuj ponownie', container.querySelector('.rem-add')!))
+    const names = [...container.querySelectorAll('tr[data-row] .rem-name')].map((item) => item.textContent)
+    expect(names.slice(4).sort()).toEqual(['Nóż', 'Widelec', 'Łyżka'].sort())
+    expect(stored.size).toBe(3)
+  })
+
+  it('a manual row whose answer was lost is sent again with the same id and the same text', async () => {
+    vi.mocked(addStockCountRow)
+      .mockRejectedValueOnce(new ApiError('down', 503))
+      .mockImplementation(async (_, __, request) => countRow(request.id!, { ...request, groupKey: null, isManual: true, boughtQuantity: null }))
+    await render()
+    await click(button('Dodaj pozycję'))
+    const name = () => container.querySelector<HTMLInputElement>('#stock-count-new-name')!
+    const fill = async () => {
+      await act(async () => {
+        setText(name(), 'Nóż')
+        setText(document.querySelector('#stock-count-new-unit')!, 'szt.')
+        setText(document.querySelector('#stock-count-new-quantity')!, '1')
+      })
+    }
+    await fill()
+    const submit = () => click(container.querySelector<HTMLElement>('.rem-add button[type="submit"]')!)
+    await submit()
+    expect(name().value).toBe('Nóż')
+    expect(name().readOnly).toBe(true)
+    await submit()
+    const [first, second] = vi.mocked(addStockCountRow).mock.calls.map((call) => call[2])
+    expect(first.id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(second).toEqual(first)
+    expect(name().readOnly).toBe(false)
+    await fill()
+    await submit()
+    expect(vi.mocked(addStockCountRow).mock.calls[2][2].id).not.toBe(first.id)
+  })
+
+  it('without a bought quantity "Całość" is not offered and C does nothing', async () => {
+    server.rows[0].boughtQuantity = null
+    await render()
+    expect(button('Całość', rowOf('r1'))).toBeUndefined()
+    await key('c')
+    expect(quantity('r1').value).toBe('')
+    await click(rowOf('r1').querySelector<HTMLElement>('.rem-exp')!)
+    expect(container.querySelector('.rem-panel')?.textContent).toContain('przycisk Całość jest niedostępny')
   })
 
   it('prints fresh server data', async () => {

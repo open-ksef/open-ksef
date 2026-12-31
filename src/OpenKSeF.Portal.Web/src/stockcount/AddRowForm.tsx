@@ -1,14 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
-import toast from 'react-hot-toast'
 
 import { addStockCountRow } from '@/api/endpoints/stockCounts'
-import { readValidationEnvelope } from '@/api/errors'
+import { ApiError, readValidationEnvelope } from '@/api/errors'
 import type { PriceBasis, StockCountRowResponse } from '@/api/types'
 import { Button } from '@/components/Button'
 import { basisLabel, parsePrice, parseQuantity, type Parsed } from './rows'
 import { NEW_ROW, type RowSaver } from './RowSaver'
 
+const NOT_STORED = [400, 403, 404, 409, 413, 422, 429]
 const EMPTY = { name: '', unit: '', quantity: '', price: '', owner: '' }
 type FormField = keyof typeof EMPTY
 
@@ -19,13 +19,16 @@ interface AddRowFormProps {
   disabled: boolean
   saver: RowSaver
   onAdded: (row: StockCountRowResponse) => void
-  onClose: () => void
+  onClose: (uncertain: boolean) => void
 }
 
 export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded, onClose }: AddRowFormProps): ReactElement {
   const [form, setForm] = useState(EMPTY)
   const [foreign, setForeign] = useState(false)
   const [errors, setErrors] = useState<Partial<Record<FormField | 'form', string>>>({})
+  const [rowId, setRowId] = useState(() => crypto.randomUUID())
+  const [added, setAdded] = useState('')
+  const [uncertain, setUncertain] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -36,14 +39,24 @@ export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded,
   const add = useMutation({
     mutationFn: (request: Parameters<typeof addStockCountRow>[2]) => saver.hold(() => addStockCountRow(tenantId, countId, request).then(onAdded)),
     onSuccess: (_, request) => {
-      toast.success(`Dodano: ${request.name}`)
+      setAdded(request.name)
       setForm(EMPTY)
+      setRowId(crypto.randomUUID())
+      setUncertain(false)
       saver.forget(NEW_ROW, 'form')
       nameRef.current?.focus()
     },
     onError: async (error) => {
       const issues = (await readValidationEnvelope(error))?.errors
-      setErrors({ form: `Nie udało się dodać pozycji. ${issues?.map((issue) => issue.message).join(' ') ?? error.message}` })
+      // The first try may have stored the row, and a retry with its id returns that row, not text changed since.
+      const locked = uncertain || !(error instanceof ApiError) || !NOT_STORED.includes(error.status)
+      setUncertain(locked)
+      if (!locked) setRowId(crypto.randomUUID())
+      setErrors({
+        form: locked
+          ? 'Nie wiemy, czy pozycja została dodana. Kliknij Spróbuj ponownie: nie dodamy jej drugi raz.'
+          : `Nie udało się dodać pozycji. ${issues?.map((issue) => issue.message).join(' ') ?? error.message}`,
+      })
     },
   })
 
@@ -72,6 +85,7 @@ export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded,
     if (firstWrong) document.getElementById(`stock-count-new-${firstWrong}`)?.focus()
     if (firstWrong || 'error' in quantity || 'error' in price) return
     add.mutate({
+      id: rowId,
       name: form.name.trim(),
       unit: form.unit.trim(),
       quantity: Number(quantity.value),
@@ -88,7 +102,7 @@ export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded,
         type="text"
         autoComplete="off"
         value={form[field]}
-        readOnly={add.isPending}
+        readOnly={add.isPending || uncertain}
         aria-invalid={errors[field] ? true : undefined}
         aria-describedby={errors[field] ? `stock-count-new-${field}-error` : undefined}
         onChange={(event) => change(field, event.target.value)}
@@ -109,7 +123,7 @@ export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded,
       noValidate
       onSubmit={submit}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose()
+        if (event.key === 'Escape') onClose(uncertain)
       }}
     >
       {input('name', 'Nazwa', 'rem-add__name', { maxLength: 512 })}
@@ -117,13 +131,13 @@ export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded,
       {input('quantity', 'Ilość', 'rem-add__s', { inputMode: 'decimal' })}
       {foreign ? null : input('price', `Cena ${basisLabel(basis)} (zł)`, 'rem-add__s', { inputMode: 'decimal' })}
       <label className="inv-check rem-add__check">
-        <input type="checkbox" checked={foreign} onChange={(event) => setForeign(event.target.checked)} /> Towar obcy
+        <input type="checkbox" checked={foreign} disabled={add.isPending || uncertain} onChange={(event) => setForeign(event.target.checked)} /> Towar obcy
       </label>
       {foreign ? input('owner', 'Właściciel towaru', 'rem-add__owner', { maxLength: 512 }) : null}
       <Button type="submit" disabled={add.isPending || disabled}>
-        {add.isPending ? 'Dodawanie…' : 'Dodaj'}
+        {add.isPending ? 'Dodawanie…' : uncertain ? 'Spróbuj ponownie' : 'Dodaj'}
       </Button>
-      <Button variant="outline" onClick={onClose}>
+      <Button variant="outline" onClick={() => onClose(uncertain)}>
         Zamknij
       </Button>
       {errors.form ? (
@@ -131,7 +145,10 @@ export function AddRowForm({ tenantId, countId, basis, disabled, saver, onAdded,
           {errors.form}
         </p>
       ) : null}
-      <p className="inv-help rem-add__wide">{foreign ? 'Towar obcy wejdzie do spisu bez ceny i nie zmieni sumy. ' : ''}Enter dodaje pozycję i wraca do pola Nazwa.</p>
+      <p className="inv-help rem-add__wide">
+        <b role="status">{added ? `Dodano: ${added}. ` : ''}</b>
+        {foreign ? 'Towar obcy wejdzie do spisu bez ceny i nie zmieni sumy. ' : ''}Enter dodaje pozycję i wraca do pola Nazwa.
+      </p>
     </form>
   )
 }
