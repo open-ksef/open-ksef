@@ -31,6 +31,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
     public DbSet<UserProfile> UserProfiles => Set<UserProfile>();
     public DbSet<TenantInvite> TenantInvites => Set<TenantInvite>();
+    public DbSet<StockCount> StockCounts => Set<StockCount>();
+    public DbSet<StockCountRow> StockCountRows => Set<StockCountRow>();
+    public DbSet<StockCountPurchase> StockCountPurchases => Set<StockCountPurchase>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -381,6 +384,50 @@ public class ApplicationDbContext : DbContext
             entity.HasOne<Tenant>()
                 .WithMany()
                 .HasForeignKey(i => i.TenantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<StockCount>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).ValueGeneratedNever();
+            entity.HasIndex(c => new { c.TenantId, c.CountDate });
+            entity.Property(c => c.PriceBasis).HasConversion<string>().HasMaxLength(8);
+            entity.Property(c => c.CompanyName).HasMaxLength(512);
+            entity.HasOne<Tenant>()
+                .WithMany()
+                .HasForeignKey(c => c.TenantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<StockCountRow>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Id).ValueGeneratedNever();
+            entity.Property(r => r.GroupKey).HasMaxLength(800);
+            entity.Property(r => r.Name).HasMaxLength(512);
+            entity.Property(r => r.Unit).HasMaxLength(256);
+            entity.Property(r => r.Quantity).HasPrecision(18, 3);
+            entity.Property(r => r.Price).HasPrecision(18, 2);
+            entity.Property(r => r.MarketPrice).HasPrecision(18, 2);
+            entity.Property(r => r.ThirdPartyOwner).HasMaxLength(512);
+            entity.Property(r => r.SupplierName).HasMaxLength(512);
+            entity.Property(r => r.Currency).HasMaxLength(3);
+            entity.HasOne<StockCount>()
+                .WithMany()
+                .HasForeignKey(r => r.StockCountId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<StockCountPurchase>(entity =>
+        {
+            entity.HasKey(p => new { p.StockCountId, p.InvoiceLineId });
+            entity.Property(p => p.InvoiceNumber).HasMaxLength(256);
+            entity.Property(p => p.SupplierName).HasMaxLength(512);
+            entity.Property(p => p.SupplierNip).HasMaxLength(10);
+            entity.HasOne<StockCountRow>()
+                .WithMany()
+                .HasForeignKey(p => p.RowId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

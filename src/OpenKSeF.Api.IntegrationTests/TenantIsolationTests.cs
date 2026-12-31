@@ -20,6 +20,8 @@ public sealed class TenantIsolationTests : IAsyncLifetime
     private const string OtherUser = "otheruser";
     private const string Read = TenantPermissions.InvoicesRead;
     private const string Draft = TenantPermissions.IssuingDraft;
+    private const string CountEdit = TenantPermissions.StockCountsEdit;
+    private const string CountClose = TenantPermissions.StockCountsClose;
 
     private static readonly object DraftBody = new
     {
@@ -90,6 +92,19 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         ["GET api/tenants/{tenantId}/issued-invoices/{id}/upo"] = new(null, Read, HttpStatusCode.Conflict),
         ["GET api/tenants/{tenantId}/seller-profile"] = new(null, Read),
         ["PUT api/tenants/{tenantId}/seller-profile"] = new(new { legalName = "Hijacked", cashAccounting = false }, TenantPermissions.TenantEdit),
+        ["GET api/tenants/{tenantId}/stock-counts"] = new(null, Read),
+        ["POST api/tenants/{tenantId}/stock-counts"] = new(new { countDate = "2026-06-30", days = 90, priceBasis = "Net" }, CountEdit, HttpStatusCode.Created),
+        ["GET api/tenants/{tenantId}/stock-counts/{id}"] = new(null, Read),
+        ["PATCH api/tenants/{tenantId}/stock-counts/{id}"] = new(new { companyName = "Hijacked" }, CountEdit),
+        ["DELETE api/tenants/{tenantId}/stock-counts/{id}"] = new(null, CountClose, HttpStatusCode.NoContent),
+        ["POST api/tenants/{tenantId}/stock-counts/{id}/load"] = new(new { days = 30 }, CountEdit),
+        ["GET api/tenants/{tenantId}/stock-counts/{id}/notices"] = new(null, Read),
+        ["POST api/tenants/{tenantId}/stock-counts/{id}/close"] = new(null, CountClose),
+        ["POST api/tenants/{tenantId}/stock-counts/{id}/reopen"] = new(null, CountClose, HttpStatusCode.Conflict),
+        ["POST api/tenants/{tenantId}/stock-counts/{id}/rows"] = new(new { name = "Hijacked", unit = "szt.", quantity = 1, price = 1 }, CountEdit, HttpStatusCode.Created),
+        ["POST api/tenants/{tenantId}/stock-counts/{id}/rows/mark-gone"] = new(new { rowIds = new[] { Guid.NewGuid() } }, CountEdit, HttpStatusCode.NoContent),
+        ["PATCH api/tenants/{tenantId}/stock-counts/{id}/rows/{rowId}"] = new(new { quantity = 7 }, CountEdit),
+        ["GET api/tenants/{tenantId}/stock-counts/{id}/rows/{rowId}/purchases"] = new(null, Read),
         ["POST api/devices/{id}/test-notification"] = new(),
         ["DELETE api/devices/{id}"] = new(),
     };
@@ -120,6 +135,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         var issuedId = await CreateDraftAsync(tenantA);
         var inviteId = await SeedInviteAsync(tenantA);
         var templateId = await SeedTemplateAsync(tenantA, issuedId);
+        var stockCountId = await SeedStockCountAsync(tenantA);
 
         var now = DateTime.UtcNow;
         var invoice = new InvoiceHeader
@@ -150,7 +166,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             await db.SaveChangesAsync();
         });
 
-        _seed = new Seed(tenantA, tenantB, invoice.Id, invoice.KSeFInvoiceNumber, issuedId, device, inviteId, ownerId, templateId);
+        _seed = new Seed(tenantA, tenantB, invoice.Id, invoice.KSeFInvoiceNumber, issuedId, device, inviteId, ownerId, templateId, stockCountId);
     }
 
     public Task DisposeAsync()
@@ -200,6 +216,8 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             Assert.True(await db.DeviceTokens.AnyAsync(d => d.Id == _seed.DeviceId));
             Assert.False(await db.SellerProfiles.AnyAsync(p => p.TenantId == _seed.TenantA));
             Assert.False(await db.KSeFCredentials.AnyAsync(c => c.TenantId == _seed.TenantA));
+            Assert.Equal("Isolation test", (await db.StockCounts.SingleAsync(c => c.TenantId == _seed.TenantA)).CompanyName);
+            Assert.Equal(5, (await db.StockCountRows.SingleAsync(r => r.StockCountId == _seed.StockCountId)).Quantity);
         });
     }
 
@@ -267,6 +285,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
                     Guid? issuedId = route.Template.Contains("/issued-invoices/templates/{id}") ? await SeedTemplateAsync(_seed.TenantA, _seed.IssuedId)
                         : route.Template.Contains("/issued-invoices/{id}") ? await CreateDraftAsync(_seed.TenantA)
                         : route.Template.Contains("/invites/{id}") ? await SeedInviteAsync(_seed.TenantA)
+                        : route.Template.Contains("/stock-counts/{id}") ? await SeedStockCountAsync(_seed.TenantA)
                         : null;
                     if (route.Key == "DELETE api/tenants/{tenantId}/credentials")
                         await WithDbAsync(db => SeedCredentialAsync(db, _seed.TenantA));
@@ -303,7 +322,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
 
         Assert.Equal("Owner", ownerView.Role);
         Assert.Equal(TenantPermissions.For(TenantRole.Owner).Order(StringComparer.Ordinal), ownerView.Permissions);
-        Assert.Equal(12, ownerView.Permissions.Count);
+        Assert.Equal(14, ownerView.Permissions.Count);
         Assert.Equal(_seed.TenantA, employeeView.Id);
         Assert.Equal("Employee", employeeView.Role);
         Assert.Equal(TenantPermissions.For(TenantRole.Employee).Order(StringComparer.Ordinal), employeeView.Permissions);
@@ -348,7 +367,8 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             .Replace("{tenantId}", tenantId.ToString())
             .Replace("{ksefInvoiceNumber}", _seed.KsefNumber)
             .Replace("{userId}", tenantId == _seed.TenantB ? _seed.OwnerUserId : "no-such-member")
-            .Replace("{id}", ResourceId(route.Template, issuedId).ToString());
+            .Replace("{id}", ResourceId(route.Template, issuedId).ToString())
+            .Replace("{rowId}", (issuedId ?? _seed.StockCountId).ToString());
         if (path.Contains('{'))
             throw new InvalidOperationException($"Unfilled route parameter in {route.Key}");
         if (route.Parameters.Contains("tenantId") && !route.Template.Contains("{tenantId}"))
@@ -371,6 +391,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         _ when template.Contains("/issued-invoices/templates/{id}", StringComparison.Ordinal) => resourceId ?? _seed.TemplateId,
         _ when template.Contains("/issued-invoices/{id}", StringComparison.Ordinal) => resourceId ?? _seed.IssuedId,
         _ when template.Contains("/invites/{id}", StringComparison.Ordinal) => resourceId ?? _seed.InviteId,
+        _ when template.Contains("/stock-counts/{id}", StringComparison.Ordinal) => resourceId ?? _seed.StockCountId,
         _ when template.Contains("/invoices/{id}", StringComparison.Ordinal) => _seed.InvoiceId,
         _ => throw new InvalidOperationException($"No seeded resource for {template}"),
     };
@@ -399,6 +420,19 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             templateId = template.Id;
         });
         return templateId;
+    }
+
+    // The row reuses the count's id, so one resource id fills both {id} and {rowId}.
+    private async Task<Guid> SeedStockCountAsync(Guid tenantId)
+    {
+        var id = Guid.NewGuid();
+        await WithDbAsync(async db =>
+        {
+            db.StockCounts.Add(new StockCount { Id = id, TenantId = tenantId, CountDate = new DateOnly(2026, 6, 30), Days = 90, CompanyName = "Isolation test", CreatedAt = DateTime.UtcNow });
+            db.StockCountRows.Add(new StockCountRow { Id = id, StockCountId = id, Name = "Kawa", Unit = "kg", Quantity = 5, Price = 10, PriceTyped = true, Currency = "PLN", CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        });
+        return id;
     }
 
     private async Task<Guid> SeedInviteAsync(Guid tenantId)
@@ -430,7 +464,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         await action(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
     }
 
-    private sealed record Seed(Guid TenantA, Guid TenantB, Guid InvoiceId, string KsefNumber, Guid IssuedId, Guid DeviceId, Guid InviteId, string OwnerUserId, Guid TemplateId);
+    private sealed record Seed(Guid TenantA, Guid TenantB, Guid InvoiceId, string KsefNumber, Guid IssuedId, Guid DeviceId, Guid InviteId, string OwnerUserId, Guid TemplateId, Guid StockCountId);
 
     private sealed record IdDto(Guid Id);
 
