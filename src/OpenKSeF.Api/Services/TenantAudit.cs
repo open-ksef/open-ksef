@@ -16,6 +16,7 @@ public static class TenantAudit
         AuditEvent.InvoicePaid, AuditEvent.InvoiceUnpaid, AuditEvent.InvoicesExported, AuditEvent.CredentialSet, AuditEvent.CredentialDeleted,
         AuditEvent.InviteCreated, AuditEvent.InviteResent, AuditEvent.InviteRevoked, AuditEvent.InviteAccepted, AuditEvent.AccessGranted,
         AuditEvent.MemberRoleChanged, AuditEvent.MemberRemoved, AuditEvent.MemberLeft, AuditEvent.NotificationEmailCleared,
+        AuditEvent.StockCountClosed, AuditEvent.StockCountReopened, AuditEvent.StockCountDeleted,
     ];
 
     public static async Task AddAsync(ApplicationDbContext db, Guid tenantId, string actorUserId, string action, string? target = null, string? targetUserId = null, string? targetEmail = null)

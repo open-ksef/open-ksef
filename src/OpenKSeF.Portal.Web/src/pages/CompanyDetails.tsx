@@ -5,9 +5,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { exportInvoices } from '@/api/endpoints/invoices'
 import { listIssuedFeed } from '@/api/endpoints/issuedInvoices'
+import { listStockCounts } from '@/api/endpoints/stockCounts'
 import { createTenant, deleteTenant, listMembers, updateTenant } from '@/api/endpoints/tenants'
 import { ApiError, readFieldError } from '@/api/errors'
-import type { TenantResponse } from '@/api/types'
+import type { StockCountListItemResponse, TenantResponse } from '@/api/types'
 import { ClaimCompanyForm } from '@/company/ClaimCompanyForm'
 import { CompanyBox } from '@/company/CompanyBox'
 import { CompanyHistory } from '@/company/CompanyHistory'
@@ -16,7 +17,7 @@ import { useCompany } from '@/company/useCompany'
 import { Button } from '@/components/Button'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Skeleton } from '@/components/Skeleton'
-import { formatWarsawDate } from '@/invoicing/format'
+import { formatDate, formatWarsawDate } from '@/invoicing/format'
 import { nipError } from '@/invoicing/nip'
 import { downloadFile } from '@/invoicing/status'
 import { notifyMutationError, notifyMutationSuccess } from '@/notifications'
@@ -36,6 +37,14 @@ function issuedInvoicesNotice(count: number | undefined, countFailed: boolean): 
 
   const check = countFailed ? 'Nie udało się sprawdzić liczby wystawionych faktur i szkiców.' : 'Sprawdzamy liczbę wystawionych faktur i szkiców.'
   return `${check} Jeśli firma je ma, też je usuniemy i nie będzie można ich przywrócić. ${refusal}`
+}
+
+const DATES_SHOWN = 5
+
+function stockCountsNotice(counts: StockCountListItemResponse[]): string {
+  const dates = counts.slice(0, DATES_SHOWN).map((count) => formatDate(count.countDate)).join(', ')
+  const older = counts.length > DATES_SHOWN ? ` i ${counts.length - DATES_SHOWN} starszych` : ''
+  return `Usuniemy też remanenty: ${counts.length} (${dates}${older}). Zachowaj podpisane wydruki.`
 }
 
 export function CompanyDetailsPage(): ReactElement {
@@ -73,6 +82,14 @@ function DetailsTab({ company }: { company: TenantResponse }): ReactElement {
     enabled: deleteOpen,
     retry: false,
     gcTime: 0,
+  })
+
+  const stockCountsQuery = useQuery({
+    queryKey: ['stock-counts', company.id],
+    queryFn: () => listStockCounts(company.id),
+    enabled: deleteOpen,
+    retry: false,
+    staleTime: 0,
   })
 
   const membersQuery = useQuery({
@@ -229,6 +246,11 @@ function DetailsTab({ company }: { company: TenantResponse }): ReactElement {
         <p className="company-notice" data-testid="tenant-delete-invoices" role="status">
           {issuedInvoicesNotice(countQuery.data?.totalCount, countQuery.isError)}
         </p>
+        {stockCountsQuery.data?.length !== 0 ? (
+          <p className="company-notice" data-testid="tenant-delete-stock-counts" role="status">
+            {stockCountsQuery.data ? stockCountsNotice(stockCountsQuery.data) : 'Jeśli firma ma remanenty, też je usuniemy. Zachowaj podpisane wydruki.'}
+          </p>
+        ) : null}
         {otherMembers > 0 ? (
           <p className="company-notice" data-testid="tenant-delete-members" role="status">
             Dostęp do firmy stracą też inne osoby (liczba: {otherMembers}).

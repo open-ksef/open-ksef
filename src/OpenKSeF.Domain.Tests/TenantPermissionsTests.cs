@@ -21,6 +21,8 @@ public class TenantPermissionsTests
         ["tenant.edit"] = "OA--",
         ["members.manage"] = "OA--",
         ["tenant.delete"] = "O---",
+        ["stockCounts.edit"] = "OAKE",
+        ["stockCounts.close"] = "OAK-",
     };
 
     public static TheoryData<TenantRole, string, bool> Cells()
@@ -38,9 +40,9 @@ public class TenantPermissionsTests
         Assert.Equal(granted, TenantPermissions.For(role).Contains(permission));
 
     [Fact]
-    public void Matrix_Has48Cells_AndNoExtraPermissions()
+    public void Matrix_Has56Cells_AndNoExtraPermissions()
     {
-        Assert.Equal(48, Cells().Count);
+        Assert.Equal(56, Cells().Count);
         Assert.Equal(Roles, Enum.GetValues<TenantRole>());
         foreach (var role in Roles)
             Assert.Subset(Table.Keys.ToHashSet(), TenantPermissions.For(role).ToHashSet());

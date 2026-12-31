@@ -1,5 +1,6 @@
 import type { TenantHistoryEventResponse, TenantRole } from '@/api/types'
 import { ROLE_LABELS } from '@/company/CompanyContext'
+import { formatDate } from '@/invoicing/format'
 
 const LABELS: Record<string, string> = {
   'invoice.paid': 'Oznaczono fakturę jako opłaconą',
@@ -17,6 +18,9 @@ const LABELS: Record<string, string> = {
   'member.left': 'Osoba opuściła firmę',
   'tenant.notificationEmailCleared': 'Usunięto adres e-mail do powiadomień',
   'tenant.ownershipClaimed': 'Przejęto firmę tokenem KSeF',
+  'stockCount.closed': 'Zamknięto remanent',
+  'stockCount.reopened': 'Otwarto ponownie remanent',
+  'stockCount.deleted': 'Usunięto remanent',
 }
 
 const CREDENTIALS: Record<string, string> = { Token: 'token', Certificate: 'certyfikat' }
@@ -63,6 +67,10 @@ export function historyDetails(event: TenantHistoryEventResponse): string {
       return role(event.target) ?? ''
     case 'tenant.notificationEmailCleared':
       return event.targetEmail ?? ''
+    case 'stockCount.closed':
+    case 'stockCount.reopened':
+    case 'stockCount.deleted':
+      return formatDate(event.target)
     default:
       return ''
   }

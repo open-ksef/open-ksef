@@ -17,15 +17,17 @@ public static class TenantPermissions
     public const string TenantEdit = "tenant.edit";
     public const string MembersManage = "members.manage";
     public const string TenantDelete = "tenant.delete";
+    public const string StockCountsEdit = "stockCounts.edit";
+    public const string StockCountsClose = "stockCounts.close";
 
-    private static readonly string[] EveryRole = [InvoicesRead, InvoicesMarkPaid, SyncRun, NotificationsSelf, IssuingDraft];
-    private static readonly string[] Managers = [IssuingSubmit, InvoicesExport, SyncFullResync, CredentialManage, TenantEdit, MembersManage];
+    private static readonly string[] EveryRole = [InvoicesRead, InvoicesMarkPaid, SyncRun, NotificationsSelf, IssuingDraft, StockCountsEdit];
+    private static readonly string[] Managers = [IssuingSubmit, InvoicesExport, SyncFullResync, CredentialManage, TenantEdit, MembersManage, StockCountsClose];
 
     private static readonly Dictionary<TenantRole, IReadOnlySet<string>> Matrix = new()
     {
         [TenantRole.Owner] = new HashSet<string>([.. EveryRole, .. Managers, TenantDelete]),
         [TenantRole.Administrator] = new HashSet<string>([.. EveryRole, .. Managers]),
-        [TenantRole.Accountant] = new HashSet<string>([.. EveryRole, IssuingSubmit, InvoicesExport]),
+        [TenantRole.Accountant] = new HashSet<string>([.. EveryRole, IssuingSubmit, InvoicesExport, StockCountsClose]),
         [TenantRole.Employee] = new HashSet<string>(EveryRole),
     };
 

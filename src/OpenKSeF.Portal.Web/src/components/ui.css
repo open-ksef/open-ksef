@@ -529,7 +529,7 @@ summary.company-card:focus-visible {
   }
 
   .sidebar-nav-link {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
     flex-direction: column;
     justify-content: center;

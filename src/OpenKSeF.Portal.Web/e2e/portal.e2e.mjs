@@ -1,10 +1,12 @@
-// Portal E2E on a running dev stack: hosted Keycloak login, 2FA, register, logout, session expiry, axe (serious+, contrast on) per page.
+// Portal E2E on a running dev stack: hosted Keycloak login, 2FA, register, logout, session expiry, remanent, axe (serious+, contrast on) per page.
 // usage (in src/OpenKSeF.Portal.Web): node e2e/portal.e2e.mjs
 // env: BASE_URL (http://localhost:8080), KC_URL (http://localhost:8082/auth), KC_ADMIN_USER / KC_ADMIN_PASSWORD (admin / admin),
 //      DATA_USER / DATA_PASSWORD (password-only user with invoices: enrolled in 2FA by the run, restored to password-only after),
 //      BROWSER_CHANNEL (chrome | msedge, default chrome), SHOT_DIR (screenshots, off by default: dev data may be real),
+//      DB_CONTAINER (openksef-postgres: purchases for the remanent check are inserted there with docker exec),
 //      LOGOUT_WATCH_MS (quiet window after a data-page logout, default 120000: no token requests allowed)
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHmac, randomBytes, randomInt } from 'node:crypto'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
@@ -95,6 +97,19 @@ async function totp(secret) {
   const h = createHmac('sha1', Buffer.from(secret)).update(buf).digest()
   const o = h[h.length - 1] & 15
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0')
+}
+
+// No API creates received invoices. The rows go away with the throwaway tenant.
+function seedPurchases(tenantId) {
+  assert.match(tenantId, /^[0-9a-f-]{36}$/)
+  const sql = `WITH h AS (
+      INSERT INTO "InvoiceHeaders" ("Id", "TenantId", "KSeFInvoiceNumber", "KSeFReferenceNumber", "InvoiceNumber", "InvoiceType", "VendorName", "VendorNip", "AmountNet", "AmountVat", "AmountGross", "IssueDate", "FirstSeenAt", "LastUpdatedAt")
+      VALUES (gen_random_uuid(), '${tenantId}', 'E2E-${RUN}', 'E2E-${RUN}', 'E2E/1', 'Vat', 'Hurtownia E2E', '1111111111', 100, 23, 123, date_trunc('day', now() - interval '10 days', 'UTC'), now(), now())
+      RETURNING "Id")
+    INSERT INTO "InvoiceLines" ("Id", "InvoiceHeaderId", "LineNumber", "Name", "Unit", "Quantity", "AmountNet", "AmountGross", "VatRate")
+    SELECT gen_random_uuid(), h."Id", l.n, l.name, 'szt.', l.quantity, l.net, l.net * 1.23, '23'
+    FROM h, (VALUES (1, 'E2E A', 5, 50.00), (2, 'E2E B', 2, 30.00), (3, 'E2E C', 1, 20.00)) AS l(n, name, quantity, net);`
+  execFileSync('docker', ['exec', '-i', process.env.DB_CONTAINER ?? 'openksef-postgres', 'sh', '-c', 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d openksef'], { input: sql })
 }
 
 async function shot(page, name) {
@@ -243,13 +258,55 @@ async function main() {
     await inPortal(page, '/')
   }, page)
 
-  for (const [name, url] of [['dashboard', '/'], ['invoice-list', '/invoices'], ['settings', '/settings']]) {
+  for (const [name, url] of [['dashboard', '/'], ['invoice-list', '/invoices'], ['settings', '/settings'], ['stock-counts', '/remanent'], ['stock-count-new', '/remanent/new']]) {
     await check(`a11y ${name}`, async () => {
       await page.goto(`${BASE}${url}`)
       await inPortal(page, url)
       await axe(page, name)
     }, page)
   }
+
+  await check('remanent: load purchases, mark, close, print', async () => {
+    const tenantId = await page.evaluate(async () => {
+      const key = Object.keys(sessionStorage).find((k) => k.startsWith('oidc.user:'))
+      const headers = { Authorization: `Bearer ${JSON.parse(sessionStorage.getItem(key)).access_token}` }
+      return (await (await fetch('/api/tenants', { headers })).json())[0].id
+    })
+    seedPurchases(tenantId)
+    await page.goto(`${BASE}/remanent/new`)
+    await page.click('[data-testid="stock-count-create"]')
+    await page.waitForURL(/\/remanent\/[0-9a-f-]{36}/)
+    const quantities = page.locator('[data-cell="quantity"]')
+    await quantities.nth(2).waitFor()
+    expect((await quantities.count()) === 3, `${await quantities.count()} rows loaded`)
+
+    await quantities.first().click()
+    for (const text of ['2,5', '0']) {
+      await page.keyboard.type(text)
+      await page.keyboard.press('Enter')
+    }
+    const dock = page.locator('[data-testid="stock-count-dock"]')
+    await dock.getByText('Zapisano', { exact: true }).waitFor()
+    const summary = (await dock.innerText()).replace(/\s+/g, ' ')
+    expect(/Nieoznaczone: 1 z 3 .*Razem netto: 25,00 zł/.test(summary), `dock: ${summary}`)
+    await page.getByLabel('Nazwa firmy na wydruku').fill('Firma E2E')
+    await page.keyboard.press('Enter')
+    await dock.getByText('Zapisano', { exact: true }).waitFor()
+    await axe(page, 'stock-count')
+
+    await dock.getByRole('button', { name: 'Zamknij remanent' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.waitFor()
+    const warning = (await dialog.innerText()).replace(/\s+/g, ' ')
+    expect(/1 pozycja nie jest oznaczona/.test(warning), `close dialog: ${warning}`)
+    await dialog.getByRole('button', { name: 'Zamknij remanent' }).click()
+    await page.locator('h1', { hasText: 'Zamknięty' }).waitFor()
+    expect((await quantities.count()) === 0, 'closed count is still editable')
+
+    const [download] = await Promise.all([page.waitForEvent('download'), dock.getByRole('button', { name: 'Drukuj' }).click()])
+    expect(/^remanent_\d{4}-\d{2}-\d{2}\.pdf$/.test(download.suggestedFilename()), download.suggestedFilename())
+    expect(fs.readFileSync(await download.path()).subarray(0, 5).toString() === '%PDF-', 'print is not a PDF')
+  }, page)
 
   await check('a11y AdminSetup', async () => {
     await page.goto(`${BASE}/admin-setup`)

@@ -39,6 +39,9 @@ const cases: [string, Partial<TenantHistoryEventResponse>, string, string][] = [
   ['member.left', { targetName: 'Jan Kowalski', target: 'Employee' }, 'Osoba opuściła firmę', 'Pracownik'],
   ['tenant.notificationEmailCleared', { targetEmail: 'biuro@firma.pl' }, 'Usunięto adres e-mail do powiadomień', 'biuro@firma.pl'],
   ['tenant.ownershipClaimed', {}, 'Przejęto firmę tokenem KSeF', ''],
+  ['stockCount.closed', { target: '2026-12-31' }, 'Zamknięto remanent', '31.12.2026'],
+  ['stockCount.reopened', { target: '2026-12-31' }, 'Otwarto ponownie remanent', '31.12.2026'],
+  ['stockCount.deleted', { target: '2026-11-30' }, 'Usunięto remanent', '30.11.2026'],
 ]
 
 describe('Historia zmian, etykiety i szczegóły', () => {

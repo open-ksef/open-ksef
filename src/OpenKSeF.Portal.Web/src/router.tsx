@@ -43,6 +43,9 @@ export const appRoutes: RouteObject[] = [
           { path: 'issued/:id/edit', lazy: () => loadRoute(() => import('@/pages/InvoiceDraft')).then((m) => ({ Component: m.InvoiceDraftPage })) },
           { path: 'issued/:id/chain', lazy: () => loadRoute(() => import('@/pages/ChainDraft')).then((m) => ({ Component: m.ChainDraftPage })) },
           { path: 'issued/:id/correct', lazy: () => loadRoute(() => import('@/pages/CorrectionDraft')).then((m) => ({ Component: m.CorrectionDraftPage })) },
+          { path: 'remanent', lazy: () => loadRoute(() => import('@/pages/StockCountList')).then((m) => ({ Component: m.StockCountListPage })) },
+          { path: 'remanent/new', lazy: () => loadRoute(() => import('@/pages/StockCount')).then((m) => ({ Component: m.StockCountPage })) },
+          { path: 'remanent/:id', lazy: () => loadRoute(() => import('@/pages/StockCount')).then((m) => ({ Component: m.StockCountPage })) },
           {
             path: 'company',
             element: <CompanyLayoutPage />,

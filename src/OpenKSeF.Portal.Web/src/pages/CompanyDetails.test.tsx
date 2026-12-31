@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { exportInvoices } from '@/api/endpoints/invoices'
 import { listIssuedFeed } from '@/api/endpoints/issuedInvoices'
+import { listStockCounts } from '@/api/endpoints/stockCounts'
 import { claimTenant, createTenant, deleteTenant, listHistory, listMembers, listTenants, updateTenant } from '@/api/endpoints/tenants'
 import { normalizeError } from '@/api/errors'
 import { CompanyCard } from '@/company/CompanyCard'
@@ -27,6 +28,7 @@ vi.mock('@/api/endpoints/tenants', () => ({
   listHistory: vi.fn(),
 }))
 vi.mock('@/api/endpoints/issuedInvoices', () => ({ listIssuedFeed: vi.fn() }))
+vi.mock('@/api/endpoints/stockCounts', () => ({ listStockCounts: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/endpoints/invoices', () => ({ exportInvoices: vi.fn() }))
 vi.mock('@/invoicing/status', async (importOriginal) => ({ ...(await importOriginal<object>()), downloadFile: vi.fn() }))
 vi.mock('@/api/endpoints/sellerProfile', () => ({ getSellerProfile: vi.fn().mockResolvedValue({ ksefEnvironment: 'test' }) }))
@@ -262,6 +264,21 @@ describe('Firma, Dane firmy', () => {
     await render()
     await openDelete()
     expect(by('tenant-delete-invoices')?.textContent).toBe('Firma nie ma wystawionych faktur ani szkiców.')
+  })
+
+  it.each([
+    [['2026-12-31', '2026-11-30'], 'Usuniemy też remanenty: 2 (31.12.2026, 30.11.2026). Zachowaj podpisane wydruki.'],
+    [
+      ['2026-12-31', '2026-11-30', '2026-10-31', '2026-10-31', '2026-09-30', '2026-08-31', '2026-07-31'],
+      'Usuniemy też remanenty: 7 (31.12.2026, 30.11.2026, 31.10.2026, 31.10.2026, 30.09.2026 i 2 starszych). Zachowaj podpisane wydruki.',
+    ],
+  ])('AC20 names the stock counts that go with the company', async (dates, text) => {
+    vi.mocked(listStockCounts).mockResolvedValue(
+      dates.map((countDate, index) => ({ id: String(index), countDate, status: 'Closed', createdAt: `${countDate}T10:00:00Z`, itemCount: 1, unmarkedCount: 0, total: 1 })),
+    )
+    await render()
+    await openDelete()
+    expect(by('tenant-delete-stock-counts')?.textContent).toBe(text)
   })
 
   it('states the unknown count and still allows confirm when the count fails', async () => {
