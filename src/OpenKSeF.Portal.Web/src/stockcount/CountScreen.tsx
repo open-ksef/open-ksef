@@ -77,10 +77,11 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
   const [work, setWork] = useState<Work | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const listRef = useRef<HTMLElement>(null)
+  const latestFilters = useRef(filters)
 
   const sorted = useMemo(() => sortRows(count.rows), [count.rows])
   const rows = useMemo(() => sorted.map((row) => withEdits(row, saverState.rows.get(row.id))), [sorted, saverState.rows])
-  const shown = useMemo(() => (visible ? rows.filter((row) => visible.has(row.id)) : rows), [rows, visible])
+  const shown = useMemo(() => (visible ? rows.filter((row) => visible.has(row.id) || Object.keys(saverState.rows.get(row.id)?.invalid ?? {}).length > 0) : rows), [rows, visible, saverState.rows])
   const suppliers = useMemo(() => [...new Set(count.rows.map((row) => row.supplierName).filter((name) => name !== null))].sort((a, b) => a.localeCompare(b, 'pl')), [count.rows])
   const unmarked = rows.filter((row) => stateOf(row) === 'unmarked').length
   const inStock = rows.filter((row) => stateOf(row) === 'in').length
@@ -101,13 +102,15 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
     })
   }, [])
 
-  function applyFilters(next: Filters, source: StockCountRowResponse[] = rows): void {
+  function applyFilters(next: Filters): void {
+    latestFilters.current = next
     setFilters(next)
-    setVisible(matchingIds(source, next))
+    setVisible(matchingIds(rows, next))
   }
 
   function searchFor(text: string): void {
     const next = { ...filters, text }
+    latestFilters.current = next
     setFilters(next)
     startTransition(() => setVisible(matchingIds(rows, next)))
   }
@@ -115,7 +118,8 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
   function adopt(fresh: StockCountResponse): void {
     queryClient.setQueryData(['stock-count', tenantId, count.id], fresh)
     saver.keepRows(new Set(fresh.rows.map((row) => row.id)), fresh.status === 'Closed')
-    applyFilters(filters, fresh.rows)
+    const matching = matchingIds(fresh.rows, latestFilters.current)
+    setVisible((current) => matching && new Set([...(current ?? []), ...matching]))
   }
 
   async function run(kind: Work, failed: string, action: () => Promise<unknown>): Promise<void> {
@@ -130,7 +134,7 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
       })
       if (!started) setDialog(null)
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) void saver.hold(reload).catch(() => undefined)
+      if (!(error instanceof ApiError) || ![400, 403, 429].includes(error.status)) void saver.hold(reload).catch(() => undefined)
       const reason = error instanceof ApiError && [403, 409, 429].includes(error.status) ? ` ${error.message}` : ''
       setFailure(`${failed}${reason}`)
     } finally {
@@ -312,19 +316,7 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
 
       {failure ? <ErrorBanner message={failure} /> : null}
 
-      {count.rows.length === 0 ? (
-        <>
-          {adding ? (
-            <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={closeForm} />
-          ) : null}
-          <EmptyState
-            icon="inbox"
-            title="Brak zakupów w tym okresie"
-            message={`W okresie ${formatDate(addDaysIso(count.countDate, -count.days))} – ${date} nie ma faktur otrzymanych z pozycjami. Wybierz dłuższy okres albo dodaj pozycje ręcznie.`}
-            actions={closed || adding ? null : <div className="ui-empty-state__actions">{addButton}</div>}
-          />
-        </>
-      ) : (
+      {count.rows.length === 0 ? null : (
         <>
           {closed ? null : (
             <p className="rem-keys">
@@ -389,32 +381,39 @@ export function CountScreen({ tenantId, count, saver, saverState, reload }: Coun
               </>
             )}
           </div>
-          {adding ? (
-            <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={closeForm} />
-          ) : null}
-          <section ref={listRef} className="received-list rem-list" aria-label="Pozycje remanentu">
-            <CountTable
-              countId={count.id}
-              tenantId={tenantId}
-              basis={count.priceBasis}
-              closed={closed}
-              rows={shown}
-              allRows={rows}
-              saver={saver}
-              edits={saverState.rows}
-              failing={saverState.failing}
-              openRows={openRows}
-              onToggle={toggleRow}
-            />
-            {shown.length === 0 ? (
-              <EmptyState
-                title="Brak pozycji dla tych filtrów"
-                message={closed ? 'Zmień filtry.' : 'Zmień filtry albo dodaj pozycję ręcznie.'}
-                action={{ label: 'Wyczyść filtry', onClick: () => applyFilters(NO_FILTERS) }}
-              />
-            ) : null}
-          </section>
         </>
+      )}
+      {adding ? <AddRowForm tenantId={tenantId} countId={count.id} basis={count.priceBasis} disabled={work !== null} saver={saver} onAdded={onAdded} onClose={closeForm} /> : null}
+      {count.rows.length === 0 ? (
+        <EmptyState
+          icon="inbox"
+          title="Brak zakupów w tym okresie"
+          message={`W okresie ${formatDate(addDaysIso(count.countDate, -count.days))} – ${date} nie ma faktur otrzymanych z pozycjami. Wybierz dłuższy okres albo dodaj pozycje ręcznie.`}
+          actions={closed || adding ? null : <div className="ui-empty-state__actions">{addButton}</div>}
+        />
+      ) : (
+        <section ref={listRef} className="received-list rem-list" aria-label="Pozycje remanentu">
+          <CountTable
+            countId={count.id}
+            tenantId={tenantId}
+            basis={count.priceBasis}
+            closed={closed}
+            rows={shown}
+            allRows={rows}
+            saver={saver}
+            edits={saverState.rows}
+            failing={saverState.failing}
+            openRows={openRows}
+            onToggle={toggleRow}
+          />
+          {shown.length === 0 ? (
+            <EmptyState
+              title="Brak pozycji dla tych filtrów"
+              message={closed ? 'Zmień filtry.' : 'Zmień filtry albo dodaj pozycję ręcznie.'}
+              action={{ label: 'Wyczyść filtry', onClick: () => applyFilters(NO_FILTERS) }}
+            />
+          ) : null}
+        </section>
       )}
 
       <div className="rem-dock" data-testid="stock-count-dock">

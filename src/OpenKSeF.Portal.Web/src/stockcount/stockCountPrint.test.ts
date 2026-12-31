@@ -62,4 +62,9 @@ describe('wydruk remanentu', () => {
     expect(JSON.stringify(doc.content[3])).toContain('Spis zakończono na pozycji 0.')
     expect(JSON.stringify(doc.content[2])).toContain('Cena brutto (zł)')
   })
+
+  it('breaks a long name without spaces, so the other columns stay on the page', () => {
+    const name = 'PRZEWOD_YDYP_3X2.5_450/750V_BIALY_KRAZEK_100M'
+    expect(build([countRow('a', { name, quantity: 1 })]).content[2].table.body[1][1]).toEqual({ text: name, wordBreak: 'break-all' })
+  })
 })

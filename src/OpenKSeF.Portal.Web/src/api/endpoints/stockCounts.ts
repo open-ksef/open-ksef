@@ -54,7 +54,7 @@ export function reopenStockCount(tenantId: string, id: string): Promise<StockCou
 }
 
 export function addStockCountRow(tenantId: string, id: string, request: CreateStockCountRowRequest): Promise<StockCountRowResponse> {
-  return apiClient.post(`${countPath(tenantId, id)}/rows`, request)
+  return apiClient.post(`${countPath(tenantId, id)}/rows`, request, { signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) })
 }
 
 export function markStockCountRowsGone(tenantId: string, id: string, rowIds: string[]): Promise<void> {

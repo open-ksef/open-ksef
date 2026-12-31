@@ -7,6 +7,9 @@ const MUTED = '#5b6474'
 const right = (text: string) => ({ text, alignment: 'right' })
 const small = (text: string) => ({ text, fontSize: 8, color: MUTED })
 
+// One long word widens the column and pushes quantity, price and value off the page.
+const nameText = (name: string) => (/\S{25}/.test(name) ? { text: name, wordBreak: 'break-all' } : name)
+
 function priceCell(row: StockCountRowResponse): object {
   if (row.thirdPartyOwner !== null || row.valuationPrice === null) return right('–')
   if (row.price === null || row.valuationPrice >= row.price) return right(formatAmount(row.valuationPrice))
@@ -52,7 +55,7 @@ export function buildStockCountDocument(count: StockCountResponse): Record<strin
             [heading('Lp.'), heading('Nazwa towaru'), heading('J.m.'), heading('Ilość', 'right'), heading(`Cena ${basisLabel(count.priceBasis)} (zł)`, 'right'), heading('Wartość (zł)', 'right')],
             ...items.map((row, index) => [
               String(index + 1),
-              row.thirdPartyOwner === null ? row.name : { stack: [row.name, small(`Towar obcy, właściciel: ${row.thirdPartyOwner}`)] },
+              row.thirdPartyOwner === null ? nameText(row.name) : { stack: [nameText(row.name), small(`Towar obcy, właściciel: ${row.thirdPartyOwner}`)] },
               row.unit ?? '',
               right(formatDecimal(row.quantity ?? 0, 0)),
               priceCell(row),

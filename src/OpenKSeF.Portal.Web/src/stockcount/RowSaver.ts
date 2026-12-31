@@ -28,6 +28,11 @@ export interface LostEntry extends Entry {
   closed: boolean
 }
 
+export interface Unsent {
+  changes: Change[]
+  texts: Entry[]
+}
+
 export interface SaverState {
   rows: ReadonlyMap<string, RowEdits>
   failing: boolean
@@ -84,6 +89,15 @@ export class RowSaver {
 
   get dirty(): boolean {
     return this.changes.length > 0 || this.invalid.size > 0 || this.typed.size > 0
+  }
+
+  unsent(): Unsent {
+    return { changes: this.changes, texts: [...this.invalid.values(), ...this.typed.values()].filter((entry) => entry.rowId !== NEW_ROW) }
+  }
+
+  resume({ changes, texts }: Unsent): void {
+    changes.forEach((change) => this.accept(change, false))
+    texts.forEach((entry) => this.reject(entry, 'Nie zapisano. Naciśnij Enter, aby zapisać.'))
   }
 
   type(entry: Entry): void {
@@ -210,6 +224,7 @@ export class RowSaver {
       return
     }
     if (REFUSED.includes(status)) {
+      this.attempt = 0
       this.changes = this.changes.filter((item) => item !== change)
       if (!this.changes.some((item) => keyOf(item) === keyOf(change))) {
         this.invalid.set(keyOf(change), { ...change, message: error instanceof Error ? error.message : '' })

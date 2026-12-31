@@ -17,11 +17,13 @@ import {
   loadStockCount,
   markStockCountRowsGone,
   reopenStockCount,
+  updateStockCount,
   updateStockCountRow,
 } from '@/api/endpoints/stockCounts'
 import { listTenants } from '@/api/endpoints/tenants'
 import { ApiError } from '@/api/errors'
 import type { StockCountResponse } from '@/api/types'
+import { clearAccessTokenProvider, setAccessTokenProvider } from '@/auth/accessToken'
 import { CompanyProvider } from '@/company/CompanyProvider'
 import { memoryStorage } from '@/company/memoryStorage'
 import { downloadFile } from '@/invoicing/status'
@@ -51,7 +53,7 @@ describe('Remanent', () => {
     for (let tick = 0; tick < 8; tick++) await act(flush)
   }
 
-  async function render(path = '/remanent/c-1', access = ownerAccess): Promise<void> {
+  async function render(path: string | { pathname: string; state?: object }[] = '/remanent/c-1', access = ownerAccess): Promise<void> {
     vi.mocked(listTenants).mockResolvedValue([{ id: 'a', nip: '1111111111', displayName: 'Firma A', notificationEmail: null, ...access, createdAt: '2026-01-01T00:00:00Z' }])
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const page = (element: React.ReactElement) => (
@@ -65,7 +67,7 @@ describe('Remanent', () => {
         { path: '/remanent/new', element: page(<StockCountPage />) },
         { path: '/remanent/:id', element: page(<StockCountPage />) },
       ],
-      { initialEntries: [path] },
+      { initialEntries: typeof path === 'string' ? [path] : path },
     )
     await act(async () => root.render(<RouterProvider router={router} />))
     await settle()
@@ -108,6 +110,7 @@ describe('Remanent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    sessionStorage.clear()
     vi.stubGlobal('localStorage', memoryStorage())
     vi.stubGlobal('innerWidth', 1920)
     HTMLElement.prototype.scrollIntoView = vi.fn()
@@ -138,6 +141,7 @@ describe('Remanent', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    clearAccessTokenProvider()
   })
 
   it('AC10 marks rows by keyboard and moves down the quantity column', async () => {
@@ -485,5 +489,141 @@ describe('Remanent', () => {
     await click(button('Dodaj pozycję'))
     await click(button('Usuń szkic'))
     expect(await axeViolations()).toEqual([])
+  })
+
+  const price = (id: string) => rowOf(id).querySelector<HTMLInputElement>('[data-cell="price"]')
+
+  it('correction typed while the first save is running stays', async () => {
+    Object.assign(server.rows[0], { price: null, quantity: 2 })
+    const save = vi.mocked(updateStockCountRow).getMockImplementation()!
+    let release = () => {}
+    vi.mocked(updateStockCountRow).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return save(...args)
+    })
+    await render()
+    await act(async () => price('r1')!.focus())
+    await typeAndEnter('12')
+    await act(async () => price('r1')!.focus())
+    await act(async () => setText(price('r1')!, '125'))
+    await act(async () => release())
+    await settle()
+    expect(price('r1')?.value).toBe('125')
+    await key('Enter')
+    expect(server.rows[0].price).toBe(125)
+    await settle()
+    expect(price('r1')).toBeNull()
+  })
+
+  it('browser Back to a page reached by a company switch still asks', async () => {
+    vi.mocked(updateStockCountRow).mockRejectedValue(new ApiError('down', 503))
+    await render([{ pathname: '/remanent', state: { companySwitch: true } }, { pathname: '/remanent/c-1' }])
+    await typeAndEnter('7')
+    await act(async () => void router.navigate(-1))
+    await settle()
+    expect(router.state.location.pathname).toBe('/remanent/c-1')
+    expect(dialog()?.textContent).toContain('Opuścić remanent?')
+  })
+
+  it('filter and text entered during a reload survive it', async () => {
+    let release = () => {}
+    vi.mocked(loadStockCount).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return stockCount(server.rows)
+    })
+    server.rows[0].quantity = 5
+    await render()
+    await click(button('Na stanie'))
+    await click(button('Wczytaj ponownie'))
+    await click(button('Wszystkie'))
+    await act(async () => quantity('r2').focus())
+    await act(async () => setText(quantity('r2'), '8'))
+    await act(async () => release())
+    await settle()
+    expect(shownIds()).toContain('r2')
+    expect(quantity('r2').value).toBe('8')
+  })
+
+  it('a half-typed new row survives a reload that brings the first rows', async () => {
+    const rows = server.rows
+    server = stockCount([])
+    vi.mocked(loadStockCount).mockImplementationOnce(async () => stockCount(rows))
+    await render()
+    await click(button('Dodaj pozycję'))
+    await act(async () => setText(document.querySelector('#stock-count-new-name')!, 'Fotel'))
+    await click(button('Wczytaj ponownie'))
+    expect(document.querySelector<HTMLInputElement>('#stock-count-new-name')?.value).toBe('Fotel')
+  })
+
+  it('the same price typed again after a unit change is saved', async () => {
+    const save = vi.mocked(updateStockCountRow).getMockImplementation()!
+    let release = () => {}
+    vi.mocked(updateStockCountRow).mockImplementationOnce(async (a, b, id, patch) => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return save(a, b, id, { ...patch, price: null })
+    })
+    await render()
+    await click(rowOf('r1').querySelector<HTMLElement>('.rem-exp')!)
+    const panel = (label: string) => [...container.querySelectorAll('.rem-panel label')].find((item) => item.textContent!.startsWith(label))! as HTMLLabelElement
+    await act(async () => panel('J.m.').control!.focus())
+    await typeAndEnter('kg')
+    await act(async () => panel('Cena zakupu').control!.focus())
+    await typeAndEnter('5,00')
+    await act(async () => release())
+    await settle()
+    expect(server.rows[0].price).toBe(5)
+  })
+
+  it('a basis switch whose answer was lost does not leave the old label', async () => {
+    vi.mocked(updateStockCount).mockImplementationOnce(async () => {
+      vi.mocked(getStockCount).mockImplementation(async () => stockCount(server.rows, { priceBasis: 'Gross' }))
+      throw new ApiError('down', 504)
+    })
+    await render()
+    await click(button('Brutto'))
+    expect(dock()).toContain('Razem brutto')
+  })
+
+  it('a refusal after a failed try ends the failing state', async () => {
+    vi.mocked(updateStockCountRow).mockRejectedValueOnce(new ApiError('down', 503)).mockRejectedValueOnce(new ApiError('Nie', 400))
+    await render()
+    await typeAndEnter('7')
+    await click(button('Spróbuj ponownie'))
+    expect(dock()).toContain('Nie zapisano: 1 zmiana')
+    expect(button('Spróbuj ponownie')).toBeUndefined()
+  })
+
+  it('a row with refused text stays visible under a filter', async () => {
+    await render()
+    await typeAndEnter('abc')
+    await click(button('Na stanie'))
+    expect(shownIds()).toEqual(['r1'])
+  })
+
+  it('text kept from an ended session is named when its row is gone', async () => {
+    const entry = { rowId: 'gone', name: 'Miód', field: 'quantity', text: '9' }
+    sessionStorage.setItem('openksef.stock-count.a.c-1', JSON.stringify({ changes: [], texts: [entry] }))
+    await render()
+    expect(container.querySelector('[data-testid="stock-count-lost"]')?.textContent).toContain('Miód, wpisano 9')
+    expect(dock()).toContain('Zapisano')
+  })
+
+  it('unsaved rows come back after the session ended', async () => {
+    vi.mocked(updateStockCountRow).mockRejectedValueOnce(new ApiError('down', 503))
+    setAccessTokenProvider(() => 'token')
+    await render()
+    await typeAndEnter('7')
+    await act(async () => setText(quantity('r2'), '4'))
+    setAccessTokenProvider(() => null)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    setAccessTokenProvider(() => 'token')
+    await render()
+    expect(server.rows[0].quantity).toBe(7)
+    expect(quantity('r2').value).toBe('4')
+    expect(dock()).toContain('Nie zapisano: 1 zmiana')
+    await act(async () => quantity('r2').focus())
+    await key('Enter')
+    expect(server.rows[1].quantity).toBe(4)
   })
 })

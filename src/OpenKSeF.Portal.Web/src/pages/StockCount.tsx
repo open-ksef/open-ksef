@@ -5,6 +5,7 @@ import { useBlocker, useParams } from 'react-router-dom'
 import { getStockCount, updateStockCount, updateStockCountRow } from '@/api/endpoints/stockCounts'
 import { ApiError, readValidationEnvelope } from '@/api/errors'
 import type { StockCountResponse } from '@/api/types'
+import { getAccessToken } from '@/auth/accessToken'
 import { useCompany } from '@/company/useCompany'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBanner } from '@/components/ErrorBanner'
@@ -14,7 +15,7 @@ import { Skeleton } from '@/components/Skeleton'
 import { BackLink } from '@/stockcount/BackLink'
 import { CountScreen } from '@/stockcount/CountScreen'
 import { NewCount } from '@/stockcount/NewCount'
-import { COUNT_ROW, RowSaver, type Change, type LostEntry } from '@/stockcount/RowSaver'
+import { COUNT_ROW, RowSaver, type Change, type LostEntry, type Unsent } from '@/stockcount/RowSaver'
 import '@/stockcount/stockcount.css'
 
 const LOADING_COLUMNS = ['Nazwa', 'Kupiono', 'Na stanie', 'Cena', 'Wartość'].map((label) => ({ label }))
@@ -65,6 +66,15 @@ function ExistingCount({ tenantId, id }: { tenantId: string; id: string }): Reac
     return Object.assign(created, { reload })
   })
   const state = useSyncExternalStore(saver.subscribe, saver.getState)
+  const unsentKey = `openksef.stock-count.${tenantId}.${id}`
+
+  useEffect(() => {
+    const unsent = count && sessionStorage.getItem(unsentKey)
+    if (!unsent) return
+    sessionStorage.removeItem(unsentKey)
+    saver.resume(JSON.parse(unsent) as Unsent)
+    saver.keepRows(new Set(count.rows.map((row) => row.id)), count.status === 'Closed')
+  }, [count, saver, unsentKey])
 
   useEffect(() => {
     saver.start()
@@ -84,14 +94,18 @@ function ExistingCount({ tenantId, id }: { tenantId: string; id: string }): Reac
     })
     return () => {
       saver.stop()
+      // The end of the session unmounts the page without a question; the rows are sent after the next login.
+      if (saver.dirty && !getAccessToken()) sessionStorage.setItem(unsentKey, JSON.stringify(saver.unsent()))
       window.removeEventListener('beforeunload', warn)
       setSwitchGuard(null)
     }
-  }, [saver, setSwitchGuard])
+  }, [saver, setSwitchGuard, unsentKey])
 
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      saver.dirty && currentLocation.pathname !== nextLocation.pathname && !(nextLocation.state as { companySwitch?: boolean } | null)?.companySwitch,
+    ({ currentLocation, nextLocation, historyAction }) =>
+      saver.dirty &&
+      currentLocation.pathname !== nextLocation.pathname &&
+      (historyAction === 'POP' || !(nextLocation.state as { companySwitch?: boolean } | null)?.companySwitch),
   )
   const blocked = blocker.state === 'blocked'
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { memo, useId, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { memo, useId, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 
 import { listStockCountPurchases } from '@/api/endpoints/stockCounts'
 import type { PriceBasis, StockCountRowResponse } from '@/api/types'
@@ -164,6 +164,8 @@ const STATE_BADGES = {
 const CountRow = memo(function CountRow(props: CountRowProps): ReactElement {
   const { closed, columnKey, row, edits, sibling, siblingNext, open, saver, onToggle } = props
   const priceId = useId()
+  // A save or reload that fills the value in must not remove the inline field while the user types in it.
+  const [focused, setFocused] = useState<string>()
   const columns = columnKey.split(',') as ColumnKey[]
   const state = stateOf(row)
   const bought = boughtQuantity(row)
@@ -224,7 +226,7 @@ const CountRow = memo(function CountRow(props: CountRowProps): ReactElement {
             data-cell="quantity"
             aria-label={`Na stanie: ${row.name}, ${row.isManual ? 'dodana ręcznie' : bought === null ? 'kupiona ilość nieznana' : `kupiono ${boughtText}`}`}
           />
-          {lacksUnit(row) || edits?.invalid.unit || 'unit' in (edits?.patch ?? {}) ? (
+          {focused === 'unit' || lacksUnit(row) || edits?.invalid.unit || 'unit' in (edits?.patch ?? {}) ? (
             <Field
               {...field}
               field="unit"
@@ -260,7 +262,7 @@ const CountRow = memo(function CountRow(props: CountRowProps): ReactElement {
     price: () =>
       row.thirdPartyOwner !== null ? (
         '—'
-      ) : !closed && (row.price === null || edits?.invalid.price || 'price' in (edits?.patch ?? {})) ? (
+      ) : !closed && (focused === 'price' || row.price === null || edits?.invalid.price || 'price' in (edits?.patch ?? {})) ? (
         <Field
           {...field}
           field="price"
@@ -285,7 +287,7 @@ const CountRow = memo(function CountRow(props: CountRowProps): ReactElement {
 
   return (
     <>
-      <tr className={[state === 'unmarked' ? '' : `is-${state}`, sibling ? 'is-sib' : '', siblingNext ? 'has-sib' : ''].filter(Boolean).join(' ') || undefined} data-row={row.id}>
+      <tr className={[state === 'unmarked' ? '' : `is-${state}`, sibling ? 'is-sib' : '', siblingNext ? 'has-sib' : ''].filter(Boolean).join(' ') || undefined} data-row={row.id} onFocus={(event) => setFocused(event.target.dataset.cell)} onBlur={() => setFocused(undefined)}>
         {columns.map((column) => (
           <td key={column} className={cellClass(column)}>
             {cells[column]()}
