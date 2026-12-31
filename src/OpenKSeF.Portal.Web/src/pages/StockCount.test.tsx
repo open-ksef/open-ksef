@@ -24,6 +24,7 @@ import { listTenants } from '@/api/endpoints/tenants'
 import { ApiError } from '@/api/errors'
 import type { StockCountResponse } from '@/api/types'
 import { clearAccessTokenProvider, setAccessTokenProvider } from '@/auth/accessToken'
+import { useAuth } from '@/auth/useAuth'
 import { CompanyProvider } from '@/company/CompanyProvider'
 import { memoryStorage } from '@/company/memoryStorage'
 import { downloadFile } from '@/invoicing/status'
@@ -37,6 +38,7 @@ vi.mock('@/api/endpoints/tenants', () => ({ listTenants: vi.fn() }))
 vi.mock('@/api/endpoints/credentials', () => ({ listCredentials: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/endpoints/dashboard', () => ({ getDashboardOverview: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/endpoints/stockCounts')
+vi.mock('@/auth/useAuth', () => ({ useAuth: vi.fn() }))
 vi.mock('@/invoicing/status', async (importOriginal) => ({ ...(await importOriginal<object>()), downloadFile: vi.fn() }))
 vi.mock('@/stockcount/stockCountPrint', () => ({ renderStockCountPdf: vi.fn() }))
 
@@ -73,6 +75,7 @@ describe('Remanent', () => {
     await settle()
   }
 
+  const signInAs = (sub: string) => vi.mocked(useAuth).mockReturnValue({ user: { profile: { sub } } } as ReturnType<typeof useAuth>)
   const rowOf = (id: string) => container.querySelector<HTMLElement>(`tr[data-row="${id}"]`)!
   const quantity = (id: string) => rowOf(id).querySelector<HTMLInputElement>('[data-cell="quantity"]')!
   const button = (text: string, scope: ParentNode = container) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.includes(text))!
@@ -111,6 +114,7 @@ describe('Remanent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()
+    signInAs('user-1')
     vi.stubGlobal('localStorage', memoryStorage())
     vi.stubGlobal('innerWidth', 1920)
     HTMLElement.prototype.scrollIntoView = vi.fn()
@@ -602,10 +606,27 @@ describe('Remanent', () => {
 
   it('text kept from an ended session is named when its row is gone', async () => {
     const entry = { rowId: 'gone', name: 'Miód', field: 'quantity', text: '9' }
-    sessionStorage.setItem('openksef.stock-count.a.c-1', JSON.stringify({ changes: [], texts: [entry] }))
+    sessionStorage.setItem('openksef.stock-count.user-1.a.c-1', JSON.stringify({ changes: [], texts: [entry] }))
     await render()
     expect(container.querySelector('[data-testid="stock-count-lost"]')?.textContent).toContain('Miód, wpisano 9')
     expect(dock()).toContain('Zapisano')
+  })
+
+  it('unsaved rows of another user are neither shown nor sent, and wait for that user', async () => {
+    const change = { rowId: 'r1', name: 'Cukier', field: 'quantity', text: '7', value: 7 }
+    const key = 'openksef.stock-count.user-1.a.c-1'
+    const kept = JSON.stringify({ changes: [change], texts: [] })
+    sessionStorage.setItem(key, kept)
+    signInAs('user-2')
+    await render()
+    expect(updateStockCountRow).not.toHaveBeenCalled()
+    expect(quantity('r1').value).toBe('')
+    expect(sessionStorage.getItem(key)).toBe(kept)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    signInAs('user-1')
+    await render()
+    expect(server.rows[0].quantity).toBe(7)
   })
 
   it('unsaved rows come back after the session ended', async () => {

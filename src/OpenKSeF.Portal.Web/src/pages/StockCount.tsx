@@ -6,6 +6,7 @@ import { getStockCount, updateStockCount, updateStockCountRow } from '@/api/endp
 import { ApiError, readValidationEnvelope } from '@/api/errors'
 import type { StockCountResponse } from '@/api/types'
 import { getAccessToken } from '@/auth/accessToken'
+import { useAuth } from '@/auth/useAuth'
 import { useCompany } from '@/company/useCompany'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBanner } from '@/components/ErrorBanner'
@@ -66,7 +67,8 @@ function ExistingCount({ tenantId, id }: { tenantId: string; id: string }): Reac
     return Object.assign(created, { reload })
   })
   const state = useSyncExternalStore(saver.subscribe, saver.getState)
-  const unsentKey = `openksef.stock-count.${tenantId}.${id}`
+  const { user } = useAuth()
+  const [unsentKey] = useState(`openksef.stock-count.${user?.profile.sub}.${tenantId}.${id}`)
 
   useEffect(() => {
     const unsent = count && sessionStorage.getItem(unsentKey)
