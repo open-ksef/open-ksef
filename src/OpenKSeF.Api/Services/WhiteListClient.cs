@@ -51,12 +51,17 @@ public class WhiteListClient(HttpClient http, IMemoryCache cache, TimeProvider t
 
         using (response)
         {
-            if (response.StatusCode == HttpStatusCode.BadRequest)
-                throw new WhiteListInvalidNipException();
-
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("MF white list returned {StatusCode}", (int)response.StatusCode);
+                // MF answers 400 for non-NIP errors too, e.g. WL-196 "database update in progress".
+                // WL-112..WL-115 are the NIP errors per MF KOD_Bledu_API v1.6.2 (gov.pl/web/kas/api-wykazu-podatnikow-vat).
+                var error = response.StatusCode == HttpStatusCode.BadRequest
+                    ? await ReadErrorAsync(response, ct)
+                    : null;
+                if (error?.Code is "WL-112" or "WL-113" or "WL-114" or "WL-115")
+                    throw new WhiteListInvalidNipException();
+
+                logger.LogWarning("MF white list returned {StatusCode} {Code}", (int)response.StatusCode, error?.Code);
                 throw new WhiteListUnavailableException();
             }
 
@@ -78,6 +83,20 @@ public class WhiteListClient(HttpClient http, IMemoryCache cache, TimeProvider t
         var comma = address.LastIndexOf(',');
         return comma < 0 ? (address.Trim(), null) : (address[..comma].Trim(), address[(comma + 1)..].Trim());
     }
+
+    private static async Task<ErrorResponse?> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<ErrorResponse>(ct);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record ErrorResponse(string? Code);
 
     private sealed record SearchResponse(SearchResult? Result);
 
