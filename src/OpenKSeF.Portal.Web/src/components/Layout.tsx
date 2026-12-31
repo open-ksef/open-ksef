@@ -15,6 +15,7 @@ const navItems: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Start', icon: 'house' },
   { to: '/invoices', label: 'Otrzymane', icon: 'inbox' },
   { to: '/issued', label: 'Wystawione', icon: 'send' },
+  { to: '/remanent', label: 'Remanent', icon: 'clipboard-list' },
   { to: '/company', label: 'Firma', icon: 'building-2' },
   { to: '/mobile-setup', label: 'Telefon', icon: 'smartphone' },
 ]

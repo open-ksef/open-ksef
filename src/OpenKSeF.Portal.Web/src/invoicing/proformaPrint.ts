@@ -2,6 +2,7 @@ import type { IssuedInvoiceBuyer, IssuedInvoiceResponse, IssuedInvoiceSeller } f
 import { amountInWords } from './amountWords'
 import { countryName } from './foreign'
 import { formatDate, formatDecimal, formatIban, formatMoney, formatNrb } from './format'
+import { renderPdf } from './pdf'
 import { vatRateLabel } from './totals'
 
 export const PROFORMA_FOOTER = 'Dokument nie jest fakturą VAT w rozumieniu ustawy o VAT i nie stanowi podstawy do odliczenia podatku.'
@@ -129,8 +130,5 @@ export function buildProformaDocument(invoice: IssuedInvoiceResponse): Record<st
 }
 
 export async function renderProformaPdf(invoice: IssuedInvoiceResponse): Promise<Blob> {
-  const document = buildProformaDocument(invoice)
-  const [{ default: pdfMake }, { default: vfs }] = await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')])
-  pdfMake.addVirtualFileSystem(vfs)
-  return pdfMake.createPdf(document).getBlob()
+  return renderPdf(buildProformaDocument(invoice))
 }

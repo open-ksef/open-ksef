@@ -29,6 +29,7 @@ function pathAfterSwitch(pathname: string, fromIssued: boolean): string {
   if (/^\/invoices\/[^/]+$/.test(pathname)) return fromIssued ? '/issued' : '/invoices'
   if (/^\/issued\/[^/]+\/edit$/.test(pathname)) return '/issued/new'
   if (pathname !== '/issued/new' && /^\/issued\/[^/]+$/.test(pathname)) return '/issued'
+  if (/^\/remanent\/[^/]+$/.test(pathname)) return '/remanent'
   return pathname
 }
 
@@ -101,7 +102,7 @@ export function CompanyProvider({ children }: PropsWithChildren): ReactElement {
     const pathname = pathAfterSwitch(location.pathname, (location.state as { fromIssued?: boolean } | null)?.fromIssued === true)
     void navigate(
       { pathname, search: params.toString() },
-      pathname === '/issued/new' ? { state: { companyNotice: notice, companyId: target.id } } : undefined,
+      pathname === '/issued/new' ? { state: { companyNotice: notice, companyId: target.id } } : { state: { companySwitch: true } },
     )
   }
 

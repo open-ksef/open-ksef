@@ -39,6 +39,7 @@ export type IconName =
   | 'printer'
   | 'download'
   | 'lock'
+  | 'clipboard-list'
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }): ReactElement {
   return (

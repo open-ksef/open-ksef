@@ -602,3 +602,99 @@ export interface InvoiceTemplateResponse {
   lineCount: number
   createdAt: string
 }
+
+export type PriceBasis = 'Net' | 'Gross'
+
+export interface CreateStockCountRequest {
+  countDate: string
+  days: number
+  priceBasis: PriceBasis
+}
+
+export interface UpdateStockCountRequest {
+  priceBasis?: PriceBasis
+  companyName?: string
+}
+
+export interface CreateStockCountRowRequest {
+  name: string
+  unit: string
+  quantity: number
+  price?: number | null
+  thirdPartyOwner?: string | null
+}
+
+export interface UpdateStockCountRowRequest {
+  quantity?: number | null
+  name?: string
+  unit?: string
+  price?: number | null
+  marketPrice?: number | null
+  thirdPartyOwner?: string
+}
+
+export interface StockCountListItemResponse {
+  id: string
+  countDate: string
+  status: 'Draft' | 'Closed'
+  createdAt: string
+  itemCount: number
+  unmarkedCount: number
+  total: number
+}
+
+export interface StockCountRowResponse {
+  id: string
+  groupKey: string | null
+  isManual: boolean
+  name: string
+  unit: string | null
+  quantity: number | null
+  boughtQuantity: number | null
+  price: number | null
+  priceTyped: boolean
+  marketPrice: number | null
+  valuationPrice: number | null
+  value: number | null
+  currency: string
+  originalPrice: number | null
+  lastPurchaseOn: string | null
+  supplierName: string | null
+  thirdPartyOwner: string | null
+  priceJump: boolean
+  correctionHint: boolean
+  newerPrice: number | null
+  createdAt: string
+}
+
+export interface StockCountResponse extends StockCountListItemResponse {
+  days: number
+  priceBasis: PriceBasis
+  companyName: string
+  nip: string
+  closedAt: string | null
+  rows: StockCountRowResponse[]
+}
+
+export interface StockCountPurchaseResponse {
+  issueDate: string
+  invoiceNumber: string
+  supplierName: string
+  quantity: number | null
+  unitPrice: number | null
+  currency: string
+}
+
+export interface StockCountNoticeInvoiceResponse {
+  ksefInvoiceNumber: string
+  invoiceNumber: string | null
+  supplierName: string
+  issueDate: string
+}
+
+export interface StockCountNoticesResponse {
+  oldestInvoiceDate: string | null
+  corrections: StockCountNoticeInvoiceResponse[]
+  notLoaded: StockCountNoticeInvoiceResponse[]
+  negativeLines: { lineCount: number; invoices: StockCountNoticeInvoiceResponse[] }
+}

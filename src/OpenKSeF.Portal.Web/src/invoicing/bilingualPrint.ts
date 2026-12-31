@@ -1,6 +1,7 @@
 import type { VatRateCode } from '@/api/types'
 import { amountInWords } from './amountWords'
 import { countryName } from './foreign'
+import { renderPdf } from './pdf'
 import { computeTotals } from './totals'
 
 export type PrintVariant = 'EN-PL' | 'PL-EN'
@@ -411,8 +412,5 @@ export function buildPrintDocument(xml: string, ksefNumber: string, verification
 }
 
 export async function renderBilingualPdf(xml: string, ksefNumber: string, verificationUrl: string, variant: PrintVariant): Promise<Blob> {
-  const document = buildPrintDocument(xml, ksefNumber, verificationUrl, variant)
-  const [{ default: pdfMake }, { default: vfs }] = await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')])
-  pdfMake.addVirtualFileSystem(vfs)
-  return pdfMake.createPdf(document).getBlob()
+  return renderPdf(buildPrintDocument(xml, ksefNumber, verificationUrl, variant))
 }

@@ -243,7 +243,7 @@ async function main() {
     await inPortal(page, '/')
   }, page)
 
-  for (const [name, url] of [['dashboard', '/'], ['invoice-list', '/invoices'], ['settings', '/settings']]) {
+  for (const [name, url] of [['dashboard', '/'], ['invoice-list', '/invoices'], ['settings', '/settings'], ['stock-counts', '/remanent'], ['stock-count-new', '/remanent/new']]) {
     await check(`a11y ${name}`, async () => {
       await page.goto(`${BASE}${url}`)
       await inPortal(page, url)

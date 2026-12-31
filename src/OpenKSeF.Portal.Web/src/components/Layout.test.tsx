@@ -114,12 +114,12 @@ describe('Layout', () => {
   const currentItems = () =>
     [...container.querySelectorAll('[aria-current="page"]')].map((item) => item.getAttribute('aria-label') ?? item.textContent)
 
-  it('has at most 6 top-level menu items', async () => {
+  it('has at most 7 top-level menu items', async () => {
     await render('/')
 
     const items = [...container.querySelectorAll('[data-testid="mobile-nav"] a')].map((link) => link.textContent)
-    expect(items).toEqual(['Start', 'Otrzymane', 'Wystawione', 'Firma', 'Telefon'])
-    expect(items.length + container.querySelectorAll('[data-testid="nav-settings"]').length).toBeLessThanOrEqual(6)
+    expect(items).toEqual(['Start', 'Otrzymane', 'Wystawione', 'Remanent', 'Firma', 'Telefon'])
+    expect(items.length + container.querySelectorAll('[data-testid="nav-settings"]').length).toBeLessThanOrEqual(7)
   })
 
   it.each([
