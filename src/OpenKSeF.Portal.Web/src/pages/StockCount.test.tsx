@@ -424,13 +424,15 @@ describe('Remanent', () => {
   })
 
   it('without a bought quantity "Całość" is not offered and C does nothing', async () => {
-    server.rows[0].boughtQuantity = null
+    Object.assign(server.rows[0], { boughtQuantity: null, unit: 'karton' })
+    vi.mocked(listStockCountPurchases).mockResolvedValue([{ issueDate: '2026-12-10', invoiceNumber: 'FV/1', supplierName: 'Hurtownia', quantity: 240, unitPrice: 1, currency: 'PLN' }])
     await render()
     expect(button('Całość', rowOf('r1'))).toBeUndefined()
     await key('c')
     expect(quantity('r1').value).toBe('')
     await click(rowOf('r1').querySelector<HTMLElement>('.rem-exp')!)
     expect(container.querySelector('.rem-panel')?.textContent).toContain('przycisk Całość jest niedostępny')
+    expect(container.querySelector('.rem-panel tbody td:nth-child(4)')?.textContent).toBe('240')
   })
 
   it('prints fresh server data', async () => {

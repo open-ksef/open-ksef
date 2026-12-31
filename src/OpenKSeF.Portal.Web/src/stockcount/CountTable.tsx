@@ -378,7 +378,7 @@ function Details({ countId, tenantId, basis, closed, row, edits, shared, saver, 
                         <td>{formatDate(purchase.issueDate)}</td>
                         <td>{purchase.invoiceNumber}</td>
                         <td>{purchase.supplierName}</td>
-                        <td className="received-num">{purchase.quantity === null ? '—' : `${formatDecimal(purchase.quantity, 0)} ${row.unit ?? ''}`}</td>
+                        <td className="received-num">{purchase.quantity === null ? '—' : `${formatDecimal(purchase.quantity, 0)} ${row.boughtQuantity === null ? '' : (row.unit ?? '')}`.trim()}</td>
                         <td className="received-num">
                           {formatPrice(purchase.unitPrice)}
                           {purchase.unitPrice !== null && purchase.currency !== 'PLN' ? ` ${purchase.currency}` : ''}
