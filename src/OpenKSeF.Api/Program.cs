@@ -245,8 +245,27 @@ builder.Services.AddRateLimiter(options =>
         });
     });
 
+    options.AddPolicy(StockCountsController.RowSaveRateLimitPolicy, context =>
+    {
+        var user = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User.FindFirst("sub")?.Value;
+        var partition = user is null ? $"ip:{context.Connection.RemoteIpAddress}" : $"user:{user}";
+        return RateLimitPartition.GetSlidingWindowLimiter(partition, _ => new SlidingWindowRateLimiterOptions
+        {
+            Window = TimeSpan.FromMinutes(1),
+            PermitLimit = 240,
+            SegmentsPerWindow = 6,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
+        // Row saves of signed-in users have their own per-user budget; in the shared per-IP one, fast counting returns 429.
+        if (context.User.Identity?.IsAuthenticated == true
+            && context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == StockCountsController.RowSaveRateLimitPolicy)
+            return RateLimitPartition.GetNoLimiter(StockCountsController.RowSaveRateLimitPolicy);
+
         var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         return RateLimitPartition.GetSlidingWindowLimiter(ip, _ => new SlidingWindowRateLimiterOptions
         {

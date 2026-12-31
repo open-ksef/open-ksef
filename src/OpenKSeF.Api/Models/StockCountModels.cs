@@ -11,7 +11,7 @@ public record LoadStockCountRequest(int? Days);
 
 public record MarkStockCountRowsGoneRequest(IReadOnlyList<Guid>? RowIds);
 
-public record CreateStockCountRowRequest(string? Name, string? Unit, decimal? Quantity, decimal? Price = null, string? ThirdPartyOwner = null);
+public record CreateStockCountRowRequest(string? Name, string? Unit, decimal? Quantity, decimal? Price = null, string? ThirdPartyOwner = null, Guid? Id = null);
 
 /// <summary>Absent = unchanged; null clears quantity, price and marketPrice.</summary>
 public record UpdateStockCountRowRequest

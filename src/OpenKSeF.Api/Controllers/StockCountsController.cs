@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using OpenKSeF.Api.Authorization;
 using OpenKSeF.Api.Models;
 using OpenKSeF.Api.Services;
@@ -17,6 +18,8 @@ namespace OpenKSeF.Api.Controllers;
 [ProducesResponseType(StatusCodes.Status404NotFound)]
 public class StockCountsController(ApplicationDbContext db, StockCountService stockCounts, ICurrentUserService currentUser) : ControllerBase
 {
+    public const string RowSaveRateLimitPolicy = "stock-count-row-save";
+
     [HttpGet]
     [TenantAccess(TenantPermissions.InvoicesRead)]
     [ProducesResponseType(typeof(List<StockCountListItemResponse>), StatusCodes.Status200OK)]
@@ -100,7 +103,7 @@ public class StockCountsController(ApplicationDbContext db, StockCountService st
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> AddRow(Guid tenantId, Guid id, [FromBody] CreateStockCountRowRequest request, CancellationToken ct) =>
         GuardedAsync(async () =>
-            await stockCounts.AddRowAsync(tenantId, id, new(request.Name, request.Unit, request.Quantity, request.Price, request.ThirdPartyOwner), ct) is { } row
+            await stockCounts.AddRowAsync(tenantId, id, new(request.Id, request.Name, request.Unit, request.Quantity, request.Price, request.ThirdPartyOwner), ct) is { } row
                 ? CreatedAtAction(nameof(Get), new { tenantId, id }, StockCountRowResponse.From(row))
                 : NotFound());
 
@@ -113,6 +116,7 @@ public class StockCountsController(ApplicationDbContext db, StockCountService st
         GuardedAsync(async () => await stockCounts.MarkGoneAsync(tenantId, id, request.RowIds, ct) ? NoContent() : NotFound());
 
     [HttpPatch("{id:guid}/rows/{rowId:guid}")]
+    [EnableRateLimiting(RowSaveRateLimitPolicy)]
     [TenantAccess(TenantPermissions.StockCountsEdit)]
     [ProducesResponseType(typeof(StockCountRowResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationEnvelope), StatusCodes.Status400BadRequest)]

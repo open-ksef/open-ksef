@@ -19,7 +19,7 @@ public sealed record StockCountNotices(
     int NegativeLineCount,
     IReadOnlyList<StockCountNoticeInvoice> NegativeLineInvoices);
 
-public sealed record StockCountRowInput(string? Name, string? Unit, decimal? Quantity, decimal? Price, string? ThirdPartyOwner);
+public sealed record StockCountRowInput(Guid? Id, string? Name, string? Unit, decimal? Quantity, decimal? Price, string? ThirdPartyOwner);
 
 public readonly record struct Sent<T>(T Value);
 
@@ -209,6 +209,8 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (await LockDraftSharedAsync(tenantId, id, ct) is null)
             return null;
+        if (await db.StockCountRows.AsNoTracking().SingleOrDefaultAsync(r => r.Id == input.Id && r.StockCountId == id && r.GroupKey == null, ct) is { } saved)
+            return saved;
 
         var errors = new List<InvoiceCheck>();
         var owner = input.ThirdPartyOwner is null ? null : Owner(input.ThirdPartyOwner, errors);
@@ -219,7 +221,7 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
         CheckPrice(input.Price, owner is not null, errors);
         var row = new StockCountRow
         {
-            Id = Guid.NewGuid(),
+            Id = input.Id ?? Guid.NewGuid(),
             StockCountId = id,
             Name = Name(input.Name, errors),
             Unit = Unit(input.Unit, errors),
@@ -305,7 +307,7 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
                 || ((h.InvoiceType == null || !CorrectionTypes.Contains(h.InvoiceType))
                     && (!h.Lines.Any() || h.Lines.Any(l => l.Name == null || l.Name.Trim() == "")))), ct),
             await negative.CountAsync(ct),
-            await NoticeAsync(Loaded(invoices).Where(h => negative.Any(l => l.InvoiceHeaderId == h.Id)), ct));
+            await NoticeAsync(Loaded(invoices).Where(h => h.Lines.Any(l => l.Quantity < 0 || l.AmountNet < 0 || l.AmountGross < 0 || l.UnitPriceNet < 0 || l.UnitPriceGross < 0)), ct));
     }
 
     private DateTime Now => timeProvider.GetUtcNow().UtcDateTime;
@@ -513,6 +515,8 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
                 row.Price = null;
                 row.PriceTyped = true;
                 row.MarketPrice = null;
+                row.BoughtQuantity = null;
+                row.NewerPrice = null;
             }
         }
 

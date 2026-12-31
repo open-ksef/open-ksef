@@ -566,6 +566,47 @@ public sealed class StockCountsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RowSaves_HaveOwnBudgetPerUser()
+    {
+        await SeedAsync(Invoice("2026-06-01", Line("A", 1, 10)));
+        var count = await CreateAsync();
+        using var client = _factory.CreateClient();
+        client.SetBearerToken(await _fixture.GetAccessTokenAsync());
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.10");
+        var url = $"{Base}/{count.Id}/rows/{count.Rows[0].Id}";
+
+        var accepted = 0;
+        while (accepted < 300 && (await client.PatchAsJsonAsync(url, new { quantity = 1 })).StatusCode == HttpStatusCode.OK)
+            accepted++;
+
+        Assert.Equal(240, accepted);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"{Base}/{count.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task RetriedManualRow_IsStoredOnce()
+    {
+        var count = await CreateAsync();
+        var body = new { id = Guid.NewGuid(), name = "Kawa", unit = "kg", quantity = 2, price = 10 };
+
+        await AddRowAsync(count.Id, body);
+        await AddRowAsync(count.Id, body);
+
+        Assert.Equal(20.00m, (await GetAsync(count.Id)).Total);
+    }
+
+    [Fact]
+    public async Task UnitChange_ClearsBoughtQuantity()
+    {
+        await SeedAsync(Invoice("2026-06-01", Line("A", 240, 240)));
+        var count = await CreateAsync();
+
+        Assert.Equal(240m, (await PatchRowAsync(count, count.Rows[0], new { unit = "SZT" })).BoughtQuantity);
+        Assert.Null((await PatchRowAsync(count, count.Rows[0], new { unit = "karton" })).BoughtQuantity);
+        Assert.Null((await LoadAsync(count.Id, 90)).Rows.Single().BoughtQuantity);
+    }
+
+    [Fact]
     public async Task Load1000Rows_TimeMeasured()
     {
         await SeedAsync(Enumerable.Range(0, 100)
