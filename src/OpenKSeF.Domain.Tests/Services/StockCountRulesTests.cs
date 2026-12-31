@@ -50,6 +50,20 @@ public class StockCountRulesTests
             Prices(Purchase("2026-06-04", 0m), Purchase("2026-06-03", 12m), Purchase("2026-06-02", 50m), Purchase("2026-06-01", null)));
 
     [Fact]
+    public void Split_AC34_SlowDrift_OneRowAtNewestPrice() =>
+        Assert.Equal([[130m, 118m, 107m, 97m, 88m]],
+            Prices(Purchase("2026-06-05", 130m), Purchase("2026-06-04", 118m), Purchase("2026-06-03", 107m), Purchase("2026-06-02", 97m), Purchase("2026-06-01", 88m)));
+
+    [Fact]
+    public void Split_AC35_Promotion_ReturnsToFirstRow() =>
+        Assert.Equal([[100m, 102m], [70m]], Prices(Purchase("2026-06-03", 100m), Purchase("2026-06-02", 70m), Purchase("2026-06-01", 102m)));
+
+    [Fact]
+    public void Split_UnpricedPurchase_DoesNotChangeTheReference() =>
+        Assert.Equal([[100m, 0m, 85m, null, 70m]],
+            Prices(Purchase("2026-06-05", 100m), Purchase("2026-06-04", 0m), Purchase("2026-06-03", 85m), Purchase("2026-06-02", null), Purchase("2026-06-01", 70m)));
+
+    [Fact]
     public void Split_NothingPriced_OneRow() =>
         Assert.Single(Prices(Purchase("2026-06-02", null), Purchase("2026-06-01", 0.004m)));
 

@@ -368,6 +368,115 @@ public sealed class StockCountsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AC34_AC35_Drift_OneRow_Promotion_TwoRows()
+    {
+        await SeedAsync(
+            Invoice("2026-06-05", Line("Dryf", 1, 130), Line("Promocja", 1, 100)), Invoice("2026-06-04", Line("Dryf", 1, 118), Line("Promocja", 1, 70)),
+            Invoice("2026-06-03", Line("Dryf", 1, 107), Line("Promocja", 1, 102)), Invoice("2026-06-02", Line("Dryf", 1, 97)), Invoice("2026-06-01", Line("Dryf", 1, 88)));
+
+        var rows = (await CreateAsync()).Rows;
+
+        Assert.Equal((130.00m, 5m, false), Named(rows, "Dryf").Select(r => (r.Price!.Value, r.BoughtQuantity!.Value, r.PriceJump)).Single());
+        Assert.Equal([(100.00m, 2m, true), (70.00m, 1m, true)], Named(rows, "Promocja").Select(r => (r.Price!.Value, r.BoughtQuantity!.Value, r.PriceJump)));
+    }
+
+    [Fact]
+    public async Task AC36_ReloadWithMarkedRow_SplitsAsIfUnmarked()
+    {
+        await SeedAsync(Invoice("2026-06-20", Line("Kawa", 1, 62)), Invoice("2026-06-01", Line("Kawa", 1, 45)));
+        var count = await CreateAsync();
+        Assert.All(count.Rows, r => Assert.True(r.PriceJump));
+        await PatchRowAsync(count, count.Rows[0], new { quantity = 8 });
+        var same = await LoadAsync(count.Id, 90);
+        Assert.Equal(count.Rows.Select(r => (r.Id, r.Price, r.PriceJump)), same.Rows.Select(r => (r.Id, r.Price, r.PriceJump)));
+
+        await SeedAsync(Invoice("2026-06-10", Line("Kawa", 1, 52)));
+        var rows = (await LoadAsync(count.Id, 90)).Rows;
+
+        Assert.Equal(same.Rows[0] with { PriceJump = false }, rows[0]);
+        Assert.Equal((count.Rows[1].Id, 52.00m, 2m, null, false), (rows[1].Id, rows[1].Price!.Value, rows[1].BoughtQuantity!.Value, rows[1].Quantity, rows[1].PriceJump));
+        Assert.Equal(2, rows.Count);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task RandomMarksAndReloads_EveryPurchaseInExactlyOneRow_KeptRowsUnchanged(int seed)
+    {
+        var random = new Random(seed);
+        var lines = new Dictionary<Guid, DateOnly>();
+        await SeedRandomAsync(40);
+        await AddRowAsync((await CreateAsync()).Id, new { name = "Ręczny", unit = "szt.", quantity = 1, price = 2 });
+        var id = (await ListAsync()).Single().Id;
+
+        for (var round = 0; round < 12; round++)
+        {
+            var count = await GetAsync(id);
+            foreach (var row in count.Rows.OrderBy(_ => random.Next()).Take(4))
+                await PatchRowAsync(count, row, random.Next(4) switch
+                {
+                    0 => new { quantity = (decimal?)null },
+                    1 => new { quantity = 0 },
+                    2 => new { price = random.Next(1, 200) },
+                    _ => (object)new { quantity = random.Next(1, 9), name = $"Nazwa {round}" },
+                });
+            if (random.Next(2) == 0)
+                await SeedRandomAsync(5);
+            var (kept, keptPurchases) = await KeptAsync();
+            var invoices = await HashAsync("InvoiceHeaders", "InvoiceLines");
+
+            var days = random.Next(5, 120);
+            var loaded = await LoadAsync(id, days);
+
+            var (keptAfter, _) = await KeptAsync();
+            Assert.Equal(kept, keptAfter);
+            var from = new DateOnly(2026, 6, 30).AddDays(-days);
+            await WithDbAsync(async db =>
+            {
+                var purchases = await db.StockCountPurchases.AsNoTracking().Where(p => p.StockCountId == id).ToListAsync();
+                Assert.Equal(lines.Where(l => l.Value >= from).Select(l => l.Key).Union(keptPurchases.Keys).Order(), purchases.Select(p => p.InvoiceLineId).Order());
+                Assert.All(keptPurchases, k => Assert.Equal(k.Value, purchases.Single(p => p.InvoiceLineId == k.Key).RowId));
+                var bought = purchases.GroupBy(p => p.RowId).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+                Assert.Equal(loaded.Rows.Where(r => !r.IsManual).ToDictionary(r => r.Id, r => r.BoughtQuantity), bought);
+            });
+            Assert.Equal(invoices, await HashAsync("InvoiceHeaders", "InvoiceLines"));
+            var once = await HashAsync("StockCountRows", "StockCountPurchases");
+            await LoadAsync(id, days);
+            Assert.Equal(once, await HashAsync("StockCountRows", "StockCountPurchases"));
+        }
+
+        async Task SeedRandomAsync(int invoices)
+        {
+            var seeded = Enumerable.Range(0, invoices).Select(_ => Invoice(
+                new DateOnly(2026, 6, 30).AddDays(-random.Next(0, 120)).ToString("yyyy-MM-dd"),
+                Enumerable.Range(0, 3).Select(_ => Line($"Towar {random.Next(4)}", random.Next(1, 5), random.Next(6) == 0 ? 0 : random.Next(10, 200))).ToArray())).ToArray();
+            foreach (var invoice in seeded)
+                foreach (var line in invoice.Lines)
+                    lines[line.Id] = DateOnly.FromDateTime(invoice.IssueDate);
+            await SeedAsync(seeded);
+        }
+
+        async Task<(List<string> Rows, Dictionary<Guid, Guid> Purchases)> KeptAsync()
+        {
+            var rows = new List<string>();
+            var purchases = new Dictionary<Guid, Guid>();
+            await WithDbAsync(async db =>
+            {
+                var kept = db.StockCountRows.AsNoTracking().Where(r => r.StockCountId == id && (r.GroupKey == null || r.Quantity != null || r.Edited));
+                foreach (var row in await kept.OrderBy(r => r.Id).ToListAsync())
+                {
+                    (row.NewerPrice, row.PriceJump, row.CorrectionHint) = (null, false, false);
+                    rows.Add(JsonSerializer.Serialize(row));
+                }
+
+                purchases = await db.StockCountPurchases.Where(p => kept.Any(r => r.Id == p.RowId)).ToDictionaryAsync(p => p.InvoiceLineId, p => p.RowId);
+            });
+            return (rows, purchases);
+        }
+    }
+
+    [Fact]
     public async Task AC11_MarkGone_OnlyUnmarkedListedRows()
     {
         await SeedAsync(Invoice("2026-06-01", Line("A", 1, 1), Line("B", 1, 1), Line("C", 1, 1)));

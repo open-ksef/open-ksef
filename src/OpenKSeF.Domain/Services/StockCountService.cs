@@ -362,13 +362,23 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
 
         await db.StockCountPurchases.Where(p => p.StockCountId == count.Id && !keptIds.Contains(p.RowId)).ExecuteDeleteAsync(ct);
 
+        var keptPurchasesOf = keptPurchases.ToLookup(p => p.RowId);
+        var keptRows = kept.Where(r => r.GroupKey is not null)
+            .Select(r => (Row: r, Purchases: keptPurchasesOf[r.Id].OrderByDescending(StockCountRules.Age).ToList())).ToList();
+        var keptOfProduct = keptRows.SelectMany(r => r.Purchases, (r, p) => (r.Row.GroupKey, Purchase: p)).ToLookup(p => p.GroupKey, p => p.Purchase);
+
         var lines = (await SourceLinesAsync(count, ct)).Where(l => !taken.Contains(l.Line.Id)).ToList();
         var loaded = new List<(StockCountRow Row, List<StockCountPurchase> Purchases)>();
         foreach (var product in lines.GroupBy(l => StockCountRules.GroupKey(l.Line.Name!, l.Line.Unit, l.Currency)))
         {
             var lineOf = product.ToDictionary(l => l.Line.Id);
-            foreach (var split in StockCountRules.Split(product.Select(l => Purchase(count.Id, l)), count.PriceBasis))
+            // Kept purchases take part in the split, so marking a row never changes how the rest is divided.
+            foreach (var group in StockCountRules.Split(product.Select(l => Purchase(count.Id, l)).Concat(keptOfProduct[product.Key]), count.PriceBasis))
             {
+                var split = group.Where(p => !taken.Contains(p.InvoiceLineId)).ToList();
+                if (split.Count == 0)
+                    continue;
+
                 var row = split.Select(p => replaceable.GetValueOrDefault(p.InvoiceLineId)).FirstOrDefault(r => r is not null);
                 if (row is null)
                 {
@@ -385,8 +395,7 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
         db.StockCountRows.RemoveRange(replaceable.Values.Except(loaded.Select(l => l.Row)));
         db.StockCountPurchases.AddRange(loaded.SelectMany(l => l.Purchases));
 
-        var keptPurchasesOf = keptPurchases.ToLookup(p => p.RowId);
-        loaded.AddRange(kept.Where(r => r.GroupKey is not null).Select(r => (r, keptPurchasesOf[r.Id].OrderByDescending(StockCountRules.Age).ToList())));
+        loaded.AddRange(keptRows);
         await AnnotateAsync(count, loaded, keptIds, known, ct);
     }
 
@@ -451,13 +460,12 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
         foreach (var product in rows.GroupBy(r => r.Row.GroupKey!))
         {
             var name = StockCountRules.KeyName(product.Key);
-            var newestFirst = product.OrderByDescending(r => StockCountRules.Age(r.Purchases[0])).ToList();
             var all = product.SelectMany(r => r.Purchases).ToList();
-            for (var i = 0; i < newestFirst.Count; i++)
+            var jump = product.Skip(1).Any() && StockCountRules.Split(all, count.PriceBasis).Count > 1;
+            foreach (var (row, purchases) in product)
             {
-                var (row, purchases) = newestFirst[i];
                 row.CorrectionHint = purchases.Any(p => corrected.Contains((p.SupplierNip, name)));
-                row.PriceJump = newestFirst.Where((other, j) => j < i ? Jump(other.Row, row) : j > i && Jump(row, other.Row)).Any();
+                row.PriceJump = jump && row.SourcePrice is not null;
                 if (keptIds.Contains(row.Id))
                 {
                     var newer = all.Where(p => StockCountRules.IsNewer(p, purchases[0])).ToList();
@@ -467,9 +475,6 @@ public sealed class StockCountService(ApplicationDbContext db, TimeProvider time
             }
         }
     }
-
-    private static bool Jump(StockCountRow newer, StockCountRow older) =>
-        newer.SourcePrice is { } price && older.SourcePrice is { } other && !StockCountRules.SameRow(price, other);
 
     private async Task RepriceAsync(StockCount count, CancellationToken ct)
     {

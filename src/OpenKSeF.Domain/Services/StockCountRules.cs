@@ -65,14 +65,14 @@ public static partial class StockCountRules
     public static bool IsNewer(StockCountPurchase purchase, StockCountPurchase than) => Age(purchase).CompareTo(Age(than)) > 0;
 
     // Rounding to 12 places only removes the division remainder: 100/3 against 80/3 is exactly 20%.
-    public static bool SameRow(decimal rowPrice, decimal price) =>
-        Math.Round(Math.Abs(price - rowPrice) - 0.2m * rowPrice, 12) <= 0;
+    public static bool SameRow(decimal lastAdded, decimal price) =>
+        Math.Round(Math.Abs(price - lastAdded) - 0.2m * lastAdded, 12) <= 0;
 
-    /// <summary>Splits the purchases of one key into rows by price; rows and the purchases in them are newest first.</summary>
+    /// <summary>Splits the purchases of one key into rows where the price jumps against the last price added to the row; rows and the purchases in them are newest first.</summary>
     public static List<List<StockCountPurchase>> Split(IEnumerable<StockCountPurchase> purchases, PriceBasis basis)
     {
         var ordered = purchases.OrderByDescending(Age).ToList();
-        var rows = new List<(decimal Price, List<StockCountPurchase> Purchases)>();
+        var rows = new List<(decimal LastAdded, List<StockCountPurchase> Purchases)>();
         if (ordered.Select(p => UsablePrice(p, basis)).FirstOrDefault(p => p is not null) is not { } firstPrice)
             return [ordered];
 
@@ -80,7 +80,7 @@ public static partial class StockCountRules
         foreach (var purchase in ordered)
         {
             var price = UsablePrice(purchase, basis);
-            var index = price is null ? 0 : rows.FindIndex(r => SameRow(r.Price, price.Value));
+            var index = price is null ? 0 : rows.FindIndex(r => SameRow(r.LastAdded, price.Value));
             if (index < 0)
             {
                 index = rows.Count;
@@ -88,6 +88,8 @@ public static partial class StockCountRules
             }
 
             rows[index].Purchases.Add(purchase);
+            if (price is not null)
+                rows[index] = (price.Value, rows[index].Purchases);
         }
 
         return rows.Select(r => r.Purchases).ToList();
