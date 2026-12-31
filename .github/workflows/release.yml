@@ -146,6 +146,15 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Fills the builder cache; docker pull does not reach the buildx container builder.
+      - name: Build Keycloak with retries (quay.io drops downloads)
+        run: |
+          for i in 1 2 3; do
+            docker buildx build --build-context portal=src/OpenKSeF.Portal.Web infra/keycloak && exit 0
+            sleep 10
+          done
+          exit 1
+
       - name: Build & push Keycloak
         uses: docker/build-push-action@v7
         with:
